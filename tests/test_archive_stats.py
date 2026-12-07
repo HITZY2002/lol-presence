@@ -1,4 +1,4 @@
-"""archive 模块（移植自 astrbot_plugin_lol_archive）的纯函数与缓存回退测试。
+﻿"""archive 模块（移植自 astrbot_plugin_lol_archive）的纯函数与缓存回退测试。
 
 覆盖：percentile / assign_scores 单调性、assign_tiers 边界、apply_floors 保底、
 parse_adjust / parse_floors、build_player 统计、缓存回退 stale 逻辑。
@@ -326,7 +326,7 @@ def test_build_player_stats():
 def test_service_defaults(tmp_path):
     host = FakeHost(tmp_path, [], FakeMatches())
     service = ArchiveService(host)
-    assert service.max_games == 60
+    assert service.max_games == 100
     assert service.cache_seconds == 6 * 3600
     assert service.score_mode == "balanced"
     assert service.theme_name == "hextech"

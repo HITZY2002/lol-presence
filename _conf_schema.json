@@ -328,8 +328,8 @@
       "max_games": {
         "description": "每人统计场次",
         "type": "int",
-        "default": 60,
-        "hint": "20～100；不足时按实际场次统计。"
+        "default": 100,
+        "hint": "20～100；默认 100 场（SGP 单次可返回 100 条）。不足时按实际场次统计。"
       },
       "cache_seconds": {
         "description": "战力缓存时长（秒）",

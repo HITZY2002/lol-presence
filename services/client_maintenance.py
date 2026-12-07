@@ -95,6 +95,7 @@ class ClientMaintenance:
             900, int(self.config.get("update_cooldown_minutes", 60) or 60) * 60
         )
         self._state = MaintenanceState()
+        self._last_version = ""
         self._unhealthy_since = 0.0
         self._last_launch = 0.0
         self._last_restart = 0.0
@@ -152,6 +153,10 @@ class ClientMaintenance:
         if healthy and not state.needs_update:
             state.phase = "lcu_online"
             state.reason = "客户端在线"
+            if state.game_version and state.game_version != self._last_version:
+                if self._last_version:
+                    self._record(f"客户端版本更新：{self._last_version} → {state.game_version}")
+                self._last_version = state.game_version
             self._unhealthy_since = 0.0
             self._updating_since = 0.0
             self._persist()

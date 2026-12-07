@@ -40,6 +40,15 @@ class MatchService:
     def available(self) -> bool:
         return bool(self._providers)
 
+    def invalidate_cache(self) -> None:
+        """Drop in-memory match caches.
+
+        Called when the presence provider reconnects (LCU/SGP tokens may have
+        rotated) so the next query hits the network instead of returning stale
+        results for up to ``_cache_ttl`` seconds.
+        """
+        self._mem_cache.clear()
+
     # ---------- 查询 ----------
 
     async def get_history(

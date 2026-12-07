@@ -150,24 +150,34 @@ class SgpProvider(MatchProvider):
     async def _sgp_get(
         self, path: str, token_kind: str, params: dict | None = None
     ) -> dict:
-        token = await self._get_token(token_kind)
+        """GET an SGP endpoint, refreshing the token once on 401.
+
+        LCU 重连或客户端续期后旧 token 会立即失效；这里刷新后**当场重试一次**，
+        避免一次 401 让整轮查询都落到 LCU 兜底（参考 LeagueAkari 的 token
+        状态管理：token 变化即刷新，不等待下一次调用）。
+        """
         s = await self._session_http()
-        async with s.get(
-            f"{self.base_url}{path}",
-            proxy=self.proxy or None,
-            params=params,
-            headers={"Authorization": f"Bearer {token}"},
-        ) as resp:
-            if resp.status == 401:
-                await self.invalidate_tokens()
-                raise SgpAuthError("sgp 401; token refreshed for next call")
-            if resp.status == 404:
-                return {}
-            if resp.status == 429:
-                raise SgpRateLimitError("sgp 429 rate limited")
-            if resp.status >= 500:
-                raise SgpError(f"sgp server error {resp.status}")
-            return await resp.json(content_type=None) or {}
+        for attempt in range(2):
+            token = await self._get_token(token_kind)
+            async with s.get(
+                f"{self.base_url}{path}",
+                proxy=self.proxy or None,
+                params=params,
+                headers={"Authorization": f"Bearer {token}"},
+            ) as resp:
+                if resp.status == 401:
+                    await self.invalidate_tokens()
+                    if attempt == 0:
+                        continue
+                    raise SgpAuthError("sgp 401 after token refresh")
+                if resp.status == 404:
+                    return {}
+                if resp.status == 429:
+                    raise SgpRateLimitError("sgp 429 rate limited")
+                if resp.status >= 500:
+                    raise SgpError(f"sgp server error {resp.status}")
+                return await resp.json(content_type=None) or {}
+        raise SgpAuthError("sgp 401 after token refresh")
 
     async def close(self) -> None:
         if self._session and not self._session.closed:

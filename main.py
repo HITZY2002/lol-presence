@@ -302,6 +302,9 @@ class LolPresencePlugin(Star):
                     else:
                         self.provider = candidate
                         self._setup_match_providers()
+                        # 重连后旧 token/旧缓存可能失效：立即清空，避免返回过期数据。
+                        if self.matches:
+                            self.matches.invalidate_cache()
                         logger.info("[LOL] provider recovered: %s", candidate.name)
             await asyncio.sleep(60)
 

@@ -121,7 +121,7 @@ class ArchiveService:
         self.config: dict = dict(config) if isinstance(config, dict) else {}
 
         self.enabled = bool(_lookup(self.config, "enabled", default=False))
-        self.max_games = max(1, int(_lookup(self.config, "max_games", default=60) or 60))
+        self.max_games = max(1, int(_lookup(self.config, "max_games", default=100) or 60))
         self.cache_seconds = int(
             _lookup(self.config, "cache_seconds", default=6 * 3600) or 0
         )
