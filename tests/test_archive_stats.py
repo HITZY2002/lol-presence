@@ -332,8 +332,8 @@ def test_service_defaults(tmp_path):
     assert service.max_games == 100
     assert service.cache_seconds == 6 * 3600
     assert service.score_mode == "balanced"
-    assert service.theme_name == "hextech"
-    assert service.viewport_width == 900
+    assert service.theme_name == "ionia"
+    assert service.viewport_width == 1080
     assert service.endpoint == "http://127.0.0.1:6191/text2img"
     assert service.cache_path == tmp_path / "lol_archive_cache.json"
 
@@ -508,3 +508,44 @@ async def test_service_players_floor_keeps_me_in_tier_a(tmp_path):
     target = next(p for p in players if p["qq"] == "20000")
     assert target["tier"]["key"] in {"S", "A"}
     assert target["score"] >= 0
+
+
+# ---------------- 战力榜 7 主题展示层 ----------------
+
+
+def test_rank_context_seven_themes_and_layout():
+    from astrbot_plugin_lol_presence.archive import rank_themes, rank_view
+
+    players = [
+        {
+            "qq": f"3000{i}",
+            "qq_name": f"玩家{i}",
+            "game_name": f"Name{i}",
+            "tag": f"000{i}",
+            "score": 90 - i * 7,
+            "winrate": 60 - i * 2,
+            "kda": 4 - i * 0.2,
+            "titles": [f"称号{i}", "第二称号"],
+            "rank_no": i + 1,
+            "rank_total": 8,
+            "rank_text": "≈铂金 II · 约前23%",
+            "games": 95 if i == 3 else 100,
+            "tier": {"key": ["S", "S", "A", "A", "B", "B", "C", "D"][i], "name": "x"},
+            "hexdata": {"score": 2000 - i * 10} if i != 6 else {},
+        }
+        for i in range(8)
+    ]
+    for theme in rank_themes.THEME_KEYS:
+        context = rank_view.build_rank_context(players, "测试群", theme_name=theme)
+        assert context["theme"]["key"] == theme
+        assert context["podium_order"][0]["rank_no"] == 2
+        assert context["podium_order"][1]["rank_no"] == 1
+        assert context["podium_order"][2]["rank_no"] == 3
+        podium_qq = {p["qq"] for p in context["podium"]}
+        for group in context["groups"]:
+            for row in group["players"]:
+                assert row["qq"] not in podium_qq
+        assert context["max_games"] == 100
+        first_rows = [row for group in context["groups"] for row in group["players"]]
+        assert all("<" not in row["rank_main"] for row in first_rows)
+        assert any(row["games_badge"] == "[95局]" for row in first_rows)

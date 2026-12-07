@@ -53,7 +53,7 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import presentation, render, stats
+from . import presentation, rank_themes, rank_view, render, stats
 from .hexdata_reader import HexdataReader, attach_hexdata
 
 logger = logging.getLogger("lol_presence.archive")
@@ -136,12 +136,12 @@ class ArchiveService:
             str(_lookup(self.config, "floor", "score.floor", default="") or "")
         )
         self.theme_name = str(
-            _lookup(self.config, "theme", "render.theme", default="hextech")
-            or "hextech"
+            _lookup(self.config, "theme", "render.theme", default="ionia")
+            or "ionia"
         )
         self.viewport_width = int(
-            _lookup(self.config, "viewport_width", "render.viewport_width", default=900)
-            or 900
+            _lookup(self.config, "viewport_width", "render.viewport_width", default=1080)
+            or 1080
         )
         self.endpoint = str(
             _lookup(
@@ -179,6 +179,8 @@ class ArchiveService:
         cards_dir = getattr(host, "hexdata_cards_dir", None)
         self.cards_dir = Path(cards_dir) if cards_dir else None
         self.vision_provider = getattr(host, "vision_provider", None)
+        mascot_dir = getattr(host, "mascot_dir", None)
+        self.mascot_dir = Path(mascot_dir) if mascot_dir else None
 
         self._players: list[dict] | None = None
         self._loaded_at = 0.0
@@ -264,13 +266,22 @@ class ArchiveService:
             self.endpoint, self.token, html, width=self.viewport_width
         )
 
-    async def render_rank(self, players: list[dict], group_name: str = "") -> str:
-        """渲染全群战力榜，返回本地 PNG 路径。"""
-        context = presentation.rank_context(
+    async def render_rank(
+        self, players: list[dict], group_name: str = "", theme: str | None = None
+    ) -> str:
+        """渲染全群战力榜，返回本地 PNG 路径。
+
+        Args:
+            theme: 可选主题名（ionia/demacia/darksouls/ai_moe/arcane/
+                horseracing/vct/random），不传则用配置里的默认主题。
+        """
+        context = rank_view.build_rank_context(
             players,
             group_name,
             width=self.viewport_width,
-            theme_name=self.theme_name,
+            theme_name=theme or self.theme_name,
+            max_games=self.max_games,
+            mascot_dir=self.mascot_dir,
         )
         html = render.render_html("lol_rank.html", context)
         return await render.render_to_file(

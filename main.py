@@ -13,6 +13,7 @@ import asyncio
 import os
 import sqlite3
 import time
+from pathlib import Path
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
@@ -54,9 +55,12 @@ class _ArchiveHost:
         self.champions = plugin.champions
         self.qq_names = plugin.qq_names_map
         self.hexdata_cards_dir = plugin.data_dir / "hexdata-cards"
+        self.mascot_dir = (
+            Path(__file__).resolve().parent / "assets" / "ai_mascots"
+        )
 
 
-@register("astrbot_plugin_lol_presence", "HITZY2002", "英雄联盟国服上线提醒", "v1.2.0")
+@register("astrbot_plugin_lol_presence", "HITZY2002", "英雄联盟国服上线提醒", "v1.3.0")
 class LolPresencePlugin(Star):
     """英雄联盟国服上线提醒：上号/开局/结算自动播报 + /lol 查询指令。"""
 
@@ -569,6 +573,13 @@ class LolPresencePlugin(Star):
             return
         args = self._tail_args(event, "lol榜", "LOL榜", "战力榜")
         force = bool(args) and args[0] in ("刷新", "refresh")
+        theme = None
+        if args and not force:
+            from .archive.rank_themes import THEME_KEYS, LEGACY
+
+            candidate = str(args[0]).strip().lower()
+            if candidate in THEME_KEYS or candidate in LEGACY:
+                theme = candidate
         if force and not await self._is_group_admin(event):
             yield event.plain_result("刷新榜单需要管理员权限。")
             return
@@ -583,7 +594,7 @@ class LolPresencePlugin(Star):
             return
         try:
             path = await self.archive.render_rank(
-                players, await self._group_display_name(event)
+                players, await self._group_display_name(event), theme=theme
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("[LOL] archive 榜单渲染失败: %s", exc)

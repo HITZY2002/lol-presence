@@ -315,15 +315,16 @@
         "type": "string",
         "options": [
           "random",
-          "hextech",
-          "atri",
-          "bluearchive",
-          "art_nouveau",
-          "retro_futurism",
-          "miku"
+          "ionia",
+          "demacia",
+          "darksouls",
+          "ai_moe",
+          "arcane",
+          "horseracing",
+          "vct"
         ],
-        "default": "hextech",
-        "hint": "random 每次渲染随机换主题；其余为固定主题。"
+        "default": "ionia",
+        "hint": "7 套风格主题：ionia/demacia/darksouls/ai_moe/arcane/horseracing/vct；random 每次随机。也可用 /lol榜 <主题名> 临时切换。"
       },
       "max_games": {
         "description": "每人统计场次",

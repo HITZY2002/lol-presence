@@ -198,6 +198,27 @@ SGP/RSO 的目标 IP 走隧道，其余流量（LLM、QQ、浏览器）保持原
 > 必须留在本机，禁止提交到仓库或群聊。无中转服务器时，插件会在 SGP 不可用时
 > 自动回退缓存并明确标注。
 
+## 战力榜视觉主题（7 套）
+
+`/lol榜` 现在是 **1080px 长图 + 防错位公共布局底座 + 7 套视觉主题包**，主题只影响配色与装饰，不影响战力算法与数据字段：
+
+| 主题 | 风格 |
+| --- | --- |
+| `ionia`（默认） | 艾欧尼亚 · 灵花墨影（东方暗黑奇幻电竞） |
+| `demacia` | 德玛西亚 · 禁魔白石（高对比亮色建筑史诗） |
+| `darksouls` | 黑暗之魂 · 传火余烬（哥特魂系 HUD） |
+| `ai_moe` | AI 娘化天团 · 二游机能战力板 |
+| `arcane` | 皮城与祖安 · 海克斯微光双城 |
+| `horseracing` | 港式《马经》战力日报 |
+| `vct` | VCT 赛事转播 HUD |
+
+- 配置项：`archive.theme`（默认 `ionia`，`random` 每次随机）；
+- 临时切换：`/lol榜 ionia`、`/lol榜 ai_moe`…；
+- 布局契约：8 列固定 Grid（排名/头像/玩家信息/战力/胜率/KDA/段位/海斗），昵称和游戏 ID 强制单行省略，称号胶囊不折行，段位主副行不截断；
+- `ai_moe` 的 5 个看板娘素材放在 `assets/ai_mascots/`（见目录 README），缺素材时自动降级为定制内联 SVG，不出现裂图。
+
+> 预览图与 DOM 几何验收文件在插件数据目录 `archive_previews/`（`preview_*.png`、`validation.json`）。
+
 ## 播报逻辑
 
 - 状态机：`OFFLINE / ONLINE / LOBBY / MATCHMAKING / CHAMP_SELECT / IN_GAME`
