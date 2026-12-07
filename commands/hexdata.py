@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from astrbot.api.event import AstrMessageEvent
-from astrbot.api.message_components import Image, Plain
+from astrbot.api.message_components import Image
 
 from ..services.hexdata_browser import HEXDATA_URL, HexdataError
 
@@ -25,17 +23,29 @@ async def cmd_score(plugin, event: AstrMessageEvent, args: list[str]):
     if service is None:
         yield event.plain_result("查分服务尚未初始化，请稍后再试。")
         return
-    if args == ["登录"]:
+    if args and args[0] == "登录":
         if not event.is_admin():
             yield event.plain_result("只有机器人管理员可以打开本机查分登录窗口。")
             return
+        account_index = 1
+        if len(args) > 1:
+            try:
+                account_index = int(args[1])
+            except ValueError:
+                yield event.plain_result("用法：/lol 查分 登录 [账号序号]，如 /lol 查分 登录 2。")
+                return
         try:
-            await service.open_login()
+            label = await service.open_login(account_index)
         except HexdataError as exc:
             yield event.plain_result(str(exc))
             return
+        suffix = (
+            f"（账号 {label}）"
+            if label and int(getattr(service, "account_count", 1)) > 1
+            else ""
+        )
         yield event.plain_result(
-            "已打开本机 Hexdata 专用浏览器，请手动登录，完成后再 /lol 查分。不要在群里发送密码或验证码。"
+            f"已打开本机 Hexdata 专用浏览器{suffix}，请手动登录，完成后再 /lol 查分。不要在群里发送密码或验证码。"
         )
         return
 
@@ -66,13 +76,4 @@ async def cmd_score(plugin, event: AstrMessageEvent, args: list[str]):
     except HexdataError as exc:
         yield event.plain_result(f"海斗查分：{exc}\n{HEXDATA_URL}")
         return
-    stamp = datetime.fromtimestamp(card.created_at).strftime("%m-%d %H:%M")
-    cache_note = "（缓存，非重新查询）" if card.cached else ""
-    yield event.chain_result(
-        [
-            Plain(
-                f"【{card.game_id} 海斗战绩卡】\n生成时间：{stamp}{cache_note}\n数据来源：Hexdata（hexdata.com.cn），估算非官方隐藏分。\n{HEXDATA_URL}"
-            ),
-            Image.fromFileSystem(str(card.path)),
-        ]
-    )
+    yield event.chain_result([Image.fromFileSystem(str(card.path))])

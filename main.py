@@ -15,11 +15,14 @@ import time
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
-from astrbot.api.message_components import At, AtAll
+from astrbot.api.message_components import At, AtAll, Image
 from astrbot.api.star import Context, Star, StarTools, register
 
 from . import commands
+from .archive import ArchiveService
 from .providers import build_providers
+from .services import lol_client_ops
+from .services.client_maintenance import ClientMaintenance
 from .services.hexdata_browser import HexdataBrowser
 from .services.match_service import MatchService
 from .services.notification_service import NotificationService
@@ -32,7 +35,23 @@ from .utils.formatter import fmt_help
 PLUGIN_NAME = "astrbot_plugin_lol_presence"
 
 
-@register("astrbot_plugin_lol_presence", "HITZY2002", "英雄联盟国服上线提醒", "v1.1.0")
+class _ArchiveHost:
+    """把主插件能力以鸭子类型暴露给 archive 模块，避免 archive 反向依赖插件。"""
+
+    def __init__(self, plugin: "LolPresencePlugin") -> None:
+        self.plugin = plugin
+        self.players = plugin.players
+        self.matches = plugin.matches
+        self.presence = plugin.presence
+        self.data_dir = plugin.data_dir
+        self.config = plugin._cfg("archive", default={}) or {}
+        self.vision_provider = None
+        self.champions = plugin.champions
+        self.qq_names = None
+        self.hexdata_cards_dir = plugin.data_dir / "hexdata-cards"
+
+
+@register("astrbot_plugin_lol_presence", "HITZY2002", "英雄联盟国服上线提醒", "v1.2.0")
 class LolPresencePlugin(Star):
     """英雄联盟国服上线提醒：上号/开局/结算自动播报 + /lol 查询指令。"""
 
@@ -46,7 +65,10 @@ class LolPresencePlugin(Star):
         self.players: PlayerService | None = None
         self.matches: MatchService | None = None
         self.hexdata: HexdataBrowser | None = None
+        self.archive: ArchiveService | None = None
+        self.client_maintenance: ClientMaintenance | None = None
         self.presence: PresenceService | None = None
+        self.data_dir = None
         self.notifier: NotificationService | None = None
         self.provider = None
         self.zhangmeng_provider = None
@@ -93,6 +115,15 @@ class LolPresencePlugin(Star):
             online_cooldown_minutes=online_cooldown,
         )
         self.presence.subscribe(self.notifier.on_presence_event)
+        self.data_dir = data_dir
+        if bool(self._cfg("archive", "enabled", default=False)):
+            host = _ArchiveHost(self)
+            try:
+                host.vision_provider = await self.context.get_using_provider_async()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[LOL] archive 视觉 provider 获取失败: %s", exc)
+            self.archive = ArchiveService(host)
+            logger.info("[LOL] archive/ranking module enabled")
         # Restore cached state before a provider can emit its first snapshot.
         # Otherwise a fast WebSocket connection can race with initialize().
         await self.presence.initialize()
@@ -144,6 +175,25 @@ class LolPresencePlugin(Star):
         # 掌盟通知 Provider（增量接入，不影响现有 LCU/SGP）
         self._setup_zhangmeng()
 
+        # 观察号客户端保活/自动更新：客户端更新后自动退出→更新→重启
+        cm_cfg = self._cfg("client_maintenance", default={}) or {}
+        if cm_cfg.get("enabled", False):
+            self.client_maintenance = ClientMaintenance(
+                data_dir,
+                cm_cfg,
+                lol_client_ops,
+                presence_healthy=lambda: bool(
+                    self.provider is not None
+                    and getattr(self.provider, "running", False)
+                ),
+            )
+            self._tasks.append(
+                asyncio.create_task(
+                    self.client_maintenance.run_loop(), name="lol-client-maintenance"
+                )
+            )
+            logger.info("[LOL] client maintenance enabled")
+
         self._tasks.append(
             asyncio.create_task(self.champions.ensure_loaded(), name="lol-champions")
         )
@@ -160,6 +210,8 @@ class LolPresencePlugin(Star):
         if self._tasks:
             await asyncio.wait(self._tasks, timeout=3.0)
         self._tasks.clear()
+        if self.client_maintenance:
+            await self.client_maintenance.close()
         if self.hexdata:
             await self.hexdata.close()
         if self.provider:
@@ -288,7 +340,12 @@ class LolPresencePlugin(Star):
                 server_id = str(
                     self._cfg("match_provider", "server_id", default="hn1") or "hn1"
                 )
-                sgp = SgpProvider(self.provider.client, server_id=server_id)
+                proxy = str(self._cfg("match_provider", "proxy", default="") or "")
+                sgp = SgpProvider(
+                    self.provider.client, server_id=server_id, proxy=proxy
+                )
+                if proxy:
+                    logger.info("[LOL] SGP 使用代理 = %s", proxy)
                 self.matches.register_provider(sgp)
                 logger.info("[LOL] match provider=sgp server=%s", server_id)
             except Exception as e:  # noqa: BLE001
@@ -431,6 +488,138 @@ class LolPresencePlugin(Star):
             return
         async for res in handler(self, event, args[1:]):
             yield res
+
+    @filter.command("lol状态", alias={"LOL状态"})
+    async def cmd_client_status(self, event: AstrMessageEvent):
+        """/lol状态 —— 客户端/更新/数据源健康检查。"""
+        try:
+            status = await asyncio.to_thread(lol_client_ops.client_status)
+        except Exception as exc:  # noqa: BLE001
+            yield event.plain_result(f"读取客户端状态失败：{exc}")
+            return
+        lines = [
+            f"客户端：{'✅ 在线' if status.get('healthy') else '⚫ 离线/未知'}",
+            f"阶段：{status.get('phase') or '-'}",
+        ]
+        if status.get("game_version"):
+            lines.append(f"游戏版本：{status['game_version']}")
+        patch = status.get("patch") or {}
+        if patch:
+            if patch.get("is_updating"):
+                lines.append(f"更新：进行中 {patch.get('percent') or '?'}%")
+            elif patch.get("version"):
+                lines.append(f"补丁版本：{patch['version']}")
+        if status.get("reason") and not status.get("healthy"):
+            lines.append(f"原因：{status['reason']}")
+        if self.client_maintenance is not None:
+            state = self.client_maintenance.state.to_dict()
+            lines.append(
+                f"自动维护：{state.get('phase')}（{state.get('reason') or '-'}）"
+            )
+            actions = state.get("actions") or []
+            if actions:
+                lines.append("最近动作：" + "；".join(actions[-3:]))
+        matches_available = bool(self.matches and self.matches.available)
+        lines.append(f"战绩数据源：{'可用' if matches_available else '不可用'}")
+        yield event.plain_result("\n".join(lines))
+
+    # ---------------- 战力档案 / 榜单（archive 模块） ----------------
+
+    @staticmethod
+    def _tail_args(event: AstrMessageEvent, *names: str) -> list[str]:
+        """取命令名之后的参数（兼容带不带 / 前缀）。"""
+        text = (event.message_str or "").strip().lstrip("/／")
+        lowered = text.lower()
+        for name in names:
+            if lowered.startswith(name.lower()):
+                text = text[len(name):]
+                break
+        return [arg for arg in text.split() if arg.strip()]
+
+    async def _group_display_name(self, event: AstrMessageEvent) -> str:
+        try:
+            group = await event.get_group()
+            return str(getattr(group, "group_name", "") or "")
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _archive_unavailable(self, event: AstrMessageEvent):
+        if self.archive is None:
+            return event.plain_result(
+                "战力档案/榜单未启用，请管理员在插件配置里打开 archive.enabled 后重载插件。"
+            )
+        return None
+
+    @filter.command("lol榜", alias={"LOL榜", "战力榜"})
+    async def cmd_archive_rank(self, event: AstrMessageEvent):
+        """/lol榜 —— 全群 LOL 战力分档排名（archive/ranking 模块）。"""
+        guard = self._archive_unavailable(event)
+        if guard is not None:
+            yield guard
+            return
+        args = self._tail_args(event, "lol榜", "LOL榜", "战力榜")
+        force = bool(args) and args[0] in ("刷新", "refresh")
+        if force and not await self._is_group_admin(event):
+            yield event.plain_result("刷新榜单需要管理员权限。")
+            return
+        try:
+            players = await self.archive.players(force=force)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[LOL] archive 数据收集失败: %s", exc)
+            yield event.plain_result("战力数据收集失败，请稍后再试。")
+            return
+        if not players:
+            yield event.plain_result("还没有可用的战力数据：先让群友 /lol 绑定，并确保客户端在线。")
+            return
+        try:
+            path = await self.archive.render_rank(
+                players, await self._group_display_name(event)
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[LOL] archive 榜单渲染失败: %s", exc)
+            yield event.plain_result("榜单渲染失败，请检查渲染服务后重试。")
+            return
+        yield event.chain_result([Image.fromFileSystem(path)])
+
+    @filter.command("lol档案", alias={"LOL档案", "战力档案"})
+    async def cmd_archive_card(self, event: AstrMessageEvent):
+        """/lol档案 [@某人] —— 单人 LOL 战力档案卡（archive/ranking 模块）。"""
+        guard = self._archive_unavailable(event)
+        if guard is not None:
+            yield guard
+            return
+        try:
+            players = await self.archive.players()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[LOL] archive 数据收集失败: %s", exc)
+            yield event.plain_result("战力数据收集失败，请稍后再试。")
+            return
+        if not players:
+            yield event.plain_result("还没有可用的战力数据：先让群友 /lol 绑定，并确保客户端在线。")
+            return
+        at = self._at_qq(event)
+        args = self._tail_args(event, "lol档案", "LOL档案", "战力档案")
+        target = at or (event.get_sender_id() if not args else None)
+        if target is None:
+            query = " ".join(args).strip()
+            binding = await self.players.find_by_display_name(query)
+            target = binding.qq_id if binding else None
+        if target is None:
+            yield event.plain_result("没找到这个人的绑定，可先 /lol 绑定 游戏名#标签。")
+            return
+        player = next((p for p in players if str(p.get("qq")) == str(target)), None)
+        if player is None:
+            yield event.plain_result("这个人还没有可用的战力数据（可能未绑定或没有战绩）。")
+            return
+        try:
+            path = await self.archive.render_card(
+                player, await self._group_display_name(event)
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[LOL] archive 档案卡渲染失败: %s", exc)
+            yield event.plain_result("档案卡渲染失败，请检查渲染服务后重试。")
+            return
+        yield event.chain_result([Image.fromFileSystem(path)])
 
     # ----- 供 commands/ 模块使用的辅助 -----
 

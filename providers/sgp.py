@@ -76,11 +76,12 @@ class SgpProvider(MatchProvider):
 
     name = "sgp"
 
-    def __init__(self, lcu_client, server_id: str = "hn1", insecure: bool = False):
+    def __init__(self, lcu_client, server_id: str = "hn1", insecure: bool = False, proxy: str = ""):
         self.lcu = lcu_client  # providers.lcu.LcuClient
         self.server_id = server_id if server_id in SGP_SERVERS else "hn1"
         self.base_url = SGP_SERVERS[self.server_id]
         self._insecure = insecure
+        self.proxy = str(proxy or "").strip()
         self._session: aiohttp.ClientSession | None = None
         self._entitlements: str | None = None
         self._entitlements_exp: float = 0.0
@@ -153,6 +154,7 @@ class SgpProvider(MatchProvider):
         s = await self._session_http()
         async with s.get(
             f"{self.base_url}{path}",
+            proxy=self.proxy or None,
             params=params,
             headers={"Authorization": f"Bearer {token}"},
         ) as resp:
@@ -246,6 +248,7 @@ class SgpProvider(MatchProvider):
             async with s.get(
                 RSO_ALIASES_URL,
                 params=params,
+                proxy=self.proxy or None,
                 headers={"Authorization": f"Bearer {token}"},
             ) as resp:
                 if resp.status == 404:

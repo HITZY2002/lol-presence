@@ -223,11 +223,11 @@ async def test_full_lifecycle_with_real_astrbot():
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_hexdata_routing_with_real_message_components(tmp_path):
-    """Return one text-and-image result without sending unsolicited broadcasts."""
+    """Return one image-only result without sending unsolicited broadcasts."""
     import time
     from unittest.mock import AsyncMock
 
-    from astrbot.api.message_components import Image, Plain
+    from astrbot.api.message_components import Image
     from astrbot_plugin_lol_presence.models.player import Binding
     from astrbot_plugin_lol_presence.services.hexdata_browser import HexdataCard
 
@@ -247,10 +247,9 @@ async def test_hexdata_routing_with_real_message_components(tmp_path):
                 plugin.lol_command(FakeEvent(text=f"/lol {alias}", at_qq="20002"))
             )
             assert len(results) == 1
-            assert len(results[0].chain) == 2
-            assert isinstance(results[0].chain[0], Plain)
-            assert isinstance(results[0].chain[1], Image)
-            assert results[0].chain[1].file.startswith("file:///")
+            assert len(results[0].chain) == 1
+            assert isinstance(results[0].chain[0], Image)
+            assert results[0].chain[0].file.startswith("file:///")
         assert plugin.hexdata.get_card.await_count == 3
         assert context.sent == []
     finally:

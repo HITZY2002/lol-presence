@@ -20,5 +20,10 @@ config.json
 cookies*.json
 hexdata-browser/
 hexdata-cards/
+hexdata-mailbox.json
+hexdata-mailbox-request.json
+hexdata-login-attempt.json
 *.bak
 *.zip
+hexdata-mailbox*.json
+hexdata-browser*/

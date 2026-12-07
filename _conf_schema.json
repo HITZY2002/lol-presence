@@ -112,6 +112,12 @@
         ],
         "hint": "与观察号所在大区一致即可，跨大区战绩不可查（leagues 接口限制）",
         "default": "hn1"
+      },
+      "proxy": {
+        "description": "SGP 战绩代理（桥接）",
+        "type": "string",
+        "default": "",
+        "hint": "留空直连；填 http://127.0.0.1:7897 可走本地 Clash 等桥接。注意国服 SGP 对海外出口通常不可达。"
       }
     }
   },
@@ -123,14 +129,30 @@
         "description": "启用 Hexdata 网页查分",
         "type": "bool",
         "default": false,
-        "hint": "通过官网页面查询并生成原始战绩卡，不直连接口。首次需在专用窗口手动登录；不会读取日常浏览器的凭据。"
+        "hint": "通过官网页面查询并生成原始战绩卡，不直连接口。可手动登录，或配置固定专用邮箱自动续登；不会读取日常浏览器的凭据。"
       },
       "browser_channel": {
         "description": "浏览器",
         "type": "string",
-        "options": ["chromium", "msedge", "chrome"],
+        "options": [
+          "chromium",
+          "msedge",
+          "chrome"
+        ],
         "default": "chromium",
         "hint": "Windows 推荐已安装的 msedge。chromium 需先运行 python -m playwright install chromium。"
+      },
+      "auto_login": {
+        "description": "登录过期时自动通过专用邮箱续登",
+        "type": "bool",
+        "default": false,
+        "hint": "只使用已配置的专用邮箱；配置了多个账号时按当前账号的邮箱续登。每次续登只发送一次验证码，失败冷却10分钟；人机验证或协议确认仍需人工处理。"
+      },
+      "mail_credentials_file": {
+        "description": "专用邮箱凭据文件（本机路径）",
+        "type": "string",
+        "default": "",
+        "hint": "显式指定某一个凭据文件时按单账号运行（留空则自动扫描 accounts_dir 下的 hexdata-mailbox*.json 组成账号池）。使用 scripts/hexdata_mail_setup.py 或 scripts/hexdata_accounts_setup.py 创建；不要把邮箱JWT或服务密码写入群消息、日志或仓库。"
       },
       "headless": {
         "description": "隐藏浏览器窗口",
@@ -142,13 +164,25 @@
         "description": "同一账号战绩卡缓存（秒）",
         "type": "int",
         "default": 300,
-        "hint": "60～1800 秒。命中时标注生成时间与缓存，不重复消耗站点查询额度。"
+        "hint": "60～1800 秒。查询成功只发送官网图片，命中缓存不重复消耗站点查询额度。"
       },
       "cooldown_seconds": {
         "description": "全局查询冷却（秒）",
         "type": "int",
         "default": 30,
-        "hint": "至少 15 秒，一次只处理一个查询。验证码、登录失效、限流时停止，不批量查询、不自动重试。"
+        "hint": "单账号模式为全局查询冷却；账号池模式下按账号计冷却。人机验证或限流时停止，不批量查询、不自动重试。"
+      },
+      "accounts_dir": {
+        "description": "账号池凭据目录（留空=插件数据目录）",
+        "type": "string",
+        "default": "",
+        "hint": "该目录下的 hexdata-mailbox.json、hexdata-mailbox-2.json … 会各自分配独立浏览器 profile，按并发度轮流使用。"
+      },
+      "concurrency": {
+        "description": "账号池并发查询数",
+        "type": "int",
+        "default": 1,
+        "hint": "1～4；设为 N 时最多同时用 N 个账号并行查分（账号数不足时自动降为实际账号数）。只用于并行查询自己的战绩，不能用于绕过站点额度。"
       }
     }
   },
@@ -265,5 +299,140 @@
     "type": "bool",
     "hint": "输出更详细的 [LOL] 日志（已脱敏，不含 token）",
     "default": false
+  },
+  "archive": {
+    "description": "LOL 战力档案与分档榜单（可选内置模块）",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用战力档案/榜单",
+        "type": "bool",
+        "default": false,
+        "hint": "开启后提供 /lol榜、/lol档案 指令，复用本插件已有的绑定、战绩与海斗卡数据。"
+      },
+      "theme": {
+        "description": "卡片主题",
+        "type": "string",
+        "options": [
+          "random",
+          "hextech",
+          "atri",
+          "bluearchive",
+          "art_nouveau",
+          "retro_futurism",
+          "miku"
+        ],
+        "default": "hextech",
+        "hint": "random 每次渲染随机换主题；其余为固定主题。"
+      },
+      "max_games": {
+        "description": "每人统计场次",
+        "type": "int",
+        "default": 60,
+        "hint": "20～100；不足时按实际场次统计。"
+      },
+      "cache_seconds": {
+        "description": "战力缓存时长（秒）",
+        "type": "int",
+        "default": 21600,
+        "hint": "默认 6 小时；抓不到实时战绩时会自动回退旧缓存并标注。"
+      },
+      "adjust": {
+        "description": "人工评分修正",
+        "type": "string",
+        "default": "",
+        "hint": "格式：QQ=分数,QQ2=分数；只影响展示评分，不改战绩数据。"
+      },
+      "floor": {
+        "description": "最低档位保证",
+        "type": "string",
+        "default": "",
+        "hint": "格式：QQ=上等马/天马/...；给指定成员设置战力下限。"
+      },
+      "t2i_endpoint": {
+        "description": "HTML 渲染服务地址",
+        "type": "string",
+        "default": "http://127.0.0.1:6191/text2img",
+        "hint": "AstrBot html_renderer / 本地 text2img 服务地址。"
+      },
+      "t2i_token": {
+        "description": "渲染服务 Token",
+        "type": "string",
+        "default": "",
+        "hint": "本地渲染服务需要鉴权时填写；不要提交到公开仓库。"
+      },
+      "hexdata_read": {
+        "description": "从海斗卡读取隐藏分",
+        "type": "bool",
+        "default": true,
+        "hint": "用视觉模型读取 hexdata-cards 里的卡片；没有视觉 Provider 时自动跳过。"
+      },
+      "hexdata_max_new": {
+        "description": "每次最多读几张新卡",
+        "type": "int",
+        "default": 12,
+        "hint": "1～32；读过的卡会缓存，不重复调用模型。"
+      }
+    }
+  },
+  "client_maintenance": {
+    "description": "观察号客户端保活与自动更新",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用客户端自动维护",
+        "type": "bool",
+        "default": false,
+        "hint": "开启后后台巡检客户端：掉线自动拉起、卡死/更新失败自动重启，配合启动器完成游戏更新。"
+      },
+      "auto_start": {
+        "description": "客户端未运行自动启动",
+        "type": "bool",
+        "default": true,
+        "hint": "拉起 TCLS/WeGame 启动器；启动器已打开时不重复拉起。"
+      },
+      "auto_restart": {
+        "description": "卡死自动重启",
+        "type": "bool",
+        "default": true,
+        "hint": "核心进程在但 LCU 长时间不可用时重启客户端（会顺带触发更新检查）。"
+      },
+      "auto_update": {
+        "description": "游戏更新自动处理",
+        "type": "bool",
+        "default": true,
+        "hint": "检测到版本不一致/更新卡住时，自动关闭旧客户端并让启动器接管更新，更新完成后重新拉起。"
+      },
+      "check_interval_seconds": {
+        "description": "巡检间隔（秒）",
+        "type": "int",
+        "default": 60,
+        "hint": "30～600 秒。"
+      },
+      "restart_after_minutes": {
+        "description": "判定卡死的时长（分钟）",
+        "type": "int",
+        "default": 15,
+        "hint": "LCU 持续不可用超过该时长才重启，避免网络抖动误杀。"
+      },
+      "update_timeout_minutes": {
+        "description": "更新超时（分钟）",
+        "type": "int",
+        "default": 60,
+        "hint": "更新长时间无进度/暂停时重启启动器。"
+      },
+      "restart_cooldown_minutes": {
+        "description": "重启冷却（分钟）",
+        "type": "int",
+        "default": 30,
+        "hint": "两次自动重启之间的最小间隔。"
+      },
+      "update_cooldown_minutes": {
+        "description": "更新冷却（分钟）",
+        "type": "int",
+        "default": 60,
+        "hint": "两次自动更新动作之间的最小间隔。"
+      }
+    }
   }
 }

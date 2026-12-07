@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #070b10; --panel: var(--panel); --line: var(--line); --line2: var(--line);
+    --gold: var(--gold); --gold2: var(--gold); --text: #f4efe2; --muted: var(--muted); --chip: var(--muted);
+    --badge-bg: rgba(10,18,26,.6);
+    --board-bg: radial-gradient(1000px 460px at 84% -10%, rgba(214,178,106,.16), transparent 62%),
+      radial-gradient(820px 500px at -6% 18%, rgba(62,130,190,.16), transparent 64%),
+      linear-gradient(165deg, #0e1822 0%, #0a1219 50%, #0c1620 100%);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: {{ width }}px; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; background: var(--bg); padding: 26px; }
+  .board {
+    position: relative; overflow: hidden; background: var(--board-bg);
+    border: 1px solid var(--line); padding: 30px 34px 24px;
+    box-shadow: 0 0 0 1px rgba(214,178,106,.10), 0 22px 60px rgba(0,0,0,.6);
+  }
+  .board::before { content: ""; position: absolute; inset: 9px; border: 1px solid rgba(214,178,106,.15); pointer-events: none; }
+  .corner { position: absolute; width: 26px; height: 26px; border-color: rgba(214,178,106,.5); }
+  .corner.tl { left: 12px; top: 12px; border-left: 1px solid; border-top: 1px solid; }
+  .corner.tr { right: 12px; top: 12px; border-right: 1px solid; border-top: 1px solid; }
+  .corner.bl { left: 12px; bottom: 12px; border-left: 1px solid; border-bottom: 1px solid; }
+  .corner.br { right: 12px; bottom: 12px; border-right: 1px solid; border-bottom: 1px solid; }
+
+  .head { position: relative; display: flex; justify-content: space-between; align-items: flex-start; }
+  .head h1 { font-size: 40px; font-weight: 900; color: var(--text); letter-spacing: .04em; line-height: 1.05; }
+  .head h1 small { font-size: 15px; color: var(--muted); font-weight: 500; letter-spacing: .18em; margin-left: 10px; }
+  .head .sub { margin-top: 8px; font-size: 12px; color: var(--muted); letter-spacing: .12em; }
+  .head .right { text-align: right; }
+  .head .right .t { font-size: 11px; letter-spacing: .24em; color: var(--muted); }
+  .head .right .n { font-size: 40px; font-weight: 900; color: var(--gold); line-height: 1; margin-top: 4px; }
+  .head .right .n small { font-size: 14px; color: var(--muted); font-weight: 500; margin-left: 4px; }
+
+  .podium { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 12px; margin-top: 22px; }
+  .pod { position: relative; display: flex; align-items: center; gap: 11px; padding: 13px 12px;
+    background: var(--panel); border: 1px solid rgba(214,178,106,.2); min-width: 0; overflow: hidden; }
+  .pod.p1 { border-color: rgba(246,217,143,.55); background: linear-gradient(120deg, rgba(214,178,106,.16), rgba(255,255,255,.03)); }
+  .pod img { width: 54px; height: 54px; object-fit: cover; border: 1px solid rgba(214,178,106,.45); }
+  .pod .pm { position: absolute; left: -7px; top: -7px; width: 22px; height: 22px; line-height: 22px; text-align: center;
+    font-size: 11px; font-weight: 900; color: #17110a; background: linear-gradient(135deg, var(--gold), var(--gold)); }
+  .pod .pn { flex: 1; min-width: 0; }
+  .pod .pn .nm { font-size: 14px; color: var(--text); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pod .pn .tg { font-size: 10.5px; color: var(--muted); margin-top: 3px; }
+  .pod .ps { text-align: right; flex: 0 0 54px; }
+  .pod .ps .v { font-size: 24px; font-weight: 900; color: var(--gold); line-height: 1; }
+  .pod .ps .t { font-size: 10px; color: var(--muted); margin-top: 3px; }
+
+  .bands { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 14px; }
+  .band { padding: 10px 12px; background: rgba(255,255,255,.03); border: 1px solid var(--line); }
+  .band .k { font-size: 10px; letter-spacing: .18em; color: var(--muted); }
+  .band .row { display: flex; justify-content: space-between; align-items: baseline; margin-top: 3px; }
+  .band .n { font-size: 22px; font-weight: 900; }
+  .band .c { font-size: 10.5px; color: var(--muted); }
+  .band .track { height: 3px; background: var(--line2); margin-top: 6px; }
+  .band .track i { display: block; height: 100%; }
+
+  .table { margin-top: 20px; }
+  .thead, .trow { display: grid; grid-template-columns: 46px 44px 1.6fr 74px 1.1fr 56px 62px 54px 1.25fr 60px; align-items: center; gap: 8px; }
+  .thead { padding: 0 8px 8px; border-bottom: 1px solid rgba(214,178,106,.22); font-size: 10px; letter-spacing: .16em; color: var(--muted); }
+  .trow { padding: 9px 8px; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .trow:nth-child(even) { background: rgba(255,255,255,.018); }
+  .trow .rk { font-size: 15px; font-weight: 900; color: var(--muted); text-align: center; }
+  .trow .rk.m { color: var(--gold); }
+  .trow img { width: 34px; height: 34px; object-fit: cover; border: 1px solid var(--line); }
+  .trow .who .nm { font-size: 12.5px; color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trow .who .id { font-size: 10px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trow .tier { font-size: 10.5px; text-align: center; padding: 3px 0; border: 1px solid; }
+  .trow .score .v { font-size: 15px; font-weight: 800; color: var(--gold); }
+  .trow .score .track { height: 3px; background: var(--line2); margin-top: 4px; }
+  .trow .score .track i { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), var(--gold2)); }
+  .trow .num { font-size: 12px; color: var(--text); text-align: center; }
+  .trow .num.dim { color: var(--muted); }
+  .trow .rank { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trow .hex { font-size: 12.5px; color: var(--gold); text-align: right; font-weight: 700; }
+
+  .footer { margin-top: 18px; padding-top: 11px; border-top: 1px solid rgba(214,178,106,.18);
+    display: flex; justify-content: space-between; font-size: 10px; letter-spacing: .1em; color: var(--muted); }
+</style>
+{% if theme_css %}<style>:root{ {{ theme_css }} }</style>{% endif %}
+</head>
+<body>
+<div class="board">
+  <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+
+  <div class="head">
+    <div>
+      <h1>本群 LOL 战力榜<small>TIER LIST</small></h1>
+      <div class="sub">{{ group_name }} · 按综合战力排序 · 近 60 局样本</div>
+    </div>
+    <div class="right">
+      <div class="t">REGISTERED</div>
+      <div class="n">{{ total }}<small>人</small></div>
+      <div class="t" style="margin-top:6px">{{ generated_text }}</div>
+    </div>
+  </div>
+
+  {% if podium %}
+  <div class="podium">
+    {% for p in podium %}
+    <div class="pod p{{ p.place }}">
+      <span class="pm">{{ p.medal }}</span>
+      {% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% endif %}
+      <div class="pn">
+        <div class="nm">{{ p.name }}</div>
+        <div class="tg">{{ p.game_name }}#{{ p.tag }}</div>
+      </div>
+      <div class="ps">
+        <div class="v">{{ "%.1f"|format(p.score) }}</div>
+        <div class="t">{{ p.tier.name }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="bands">
+    {% for b in bands %}
+    <div class="band">
+      <div class="k">{{ b.key }} · {{ b.name }}</div>
+      <div class="row"><span class="n" style="color: {{ b.color }}">{{ b.count }}</span><span class="c">人</span></div>
+      <div class="track"><i style="width: {{ (b.count / total * 100) if total else 0 }}%; background: {{ b.color }}"></i></div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="table">
+    <div class="thead">
+      <span>排名</span><span></span><span>群友 / 游戏 ID</span><span>档位</span>
+      <span>战力</span><span>场次</span><span>胜率</span><span>KDA</span><span>段位</span><span style="text-align:right">海斗</span>
+    </div>
+    {% for p in players %}
+    <div class="trow">
+      <div class="rk{% if p.rank_no <= 3 %} m{% endif %}">{{ "%02d"|format(p.rank_no) }}</div>
+      <div>{% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% endif %}</div>
+      <div class="who">
+        <div class="nm">{{ p.name }}</div>
+        <div class="id">{{ p.game_name }}#{{ p.tag }}</div>
+      </div>
+      <div class="tier" style="color: {{ p.tier.color }}; border-color: {{ p.tier.color }}66; background: {{ p.tier.color }}12">{{ p.tier.name }}</div>
+      <div class="score">
+        <div class="v">{{ "%.1f"|format(p.score) }}</div>
+        <div class="track"><i style="width: {{ p.score }}%"></i></div>
+      </div>
+      <div class="num">{{ p.games }}</div>
+      <div class="num">{{ p.winrate }}%</div>
+      <div class="num">{{ p.kda }}</div>
+      <div class="rank">{{ p.rank_text or "未定级" }}</div>
+      <div class="hex">{{ p.hexdata_score or "—" }}</div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="footer">
+    <span>战力 = 组内百分位加权：海斗分 32% · 胜率 26% · KDA 22% · 参团 20%（缺数据按中位 50 计）{% if players and players[0].stale %} · 官网战绩暂时连不上，显示上次缓存{% endif %}</span>
+    <span>「/lol档案 @某人」看单人详情</span>
+  </div>
+</div>
+</body>
+</html>

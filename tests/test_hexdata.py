@@ -3,10 +3,10 @@
 import asyncio
 import time
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
-
+from astrbot.api.message_components import Image
 from astrbot_plugin_lol_presence.commands.hexdata import cmd_score
 from astrbot_plugin_lol_presence.models.player import Binding
 from astrbot_plugin_lol_presence.services.hexdata_browser import (
@@ -64,10 +64,8 @@ async def test_command_resolves_self_mention_and_direct_id(tmp_path, args, at):
     plugin = make_plugin(tmp_path, at=at)
     results = [result async for result in cmd_score(plugin, FakeEvent(), args)]
     plugin.hexdata.get_card.assert_awaited_once_with("测试 玩家#12345")
-    assert len(results) == 1 and len(results[0]) == 2
-    assert "数据来源：Hexdata" in results[0][0].text
-    assert "https://hexdata.com.cn/matchmaking-position" in results[0][0].text
-    assert "非官方隐藏分" in results[0][0].text
+    assert len(results) == 1 and len(results[0]) == 1
+    assert isinstance(results[0][0], Image)
     if at:
         plugin.players.get_binding.assert_awaited_once_with(at)
 
@@ -120,13 +118,14 @@ async def test_errors_are_one_reply_not_a_zero_score_or_image(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_cached_message_is_labelled(tmp_path):
+async def test_cached_card_is_also_image_only(tmp_path):
     plugin = make_plugin(tmp_path)
     plugin.hexdata.get_card.return_value = HexdataCard(
         "测试#12345", tmp_path / "card.png", time.time(), True
     )
     results = [result async for result in cmd_score(plugin, FakeEvent(), [])]
-    assert "缓存，非重新查询" in results[0][0].text
+    assert len(results) == 1 and len(results[0]) == 1
+    assert isinstance(results[0][0], Image)
 
 
 @pytest.mark.asyncio
@@ -210,3 +209,62 @@ async def test_failed_lookup_does_not_cache_or_leak_browser_error(tmp_path, capl
     assert not service._cache
     assert "private-session-secret" not in str(error.value)
     assert "private-session-secret" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_browser_handles_are_released_even_if_already_closed(tmp_path, caplog):
+    service = HexdataBrowser(tmp_path, {"enabled": True})
+    context = SimpleNamespace(
+        close=AsyncMock(side_effect=RuntimeError("private-session-secret"))
+    )
+    runtime = SimpleNamespace(
+        stop=AsyncMock(side_effect=RuntimeError("private-session-secret"))
+    )
+    service._context, service._runtime = context, runtime
+    await service._release_browser()
+    context.close.assert_awaited_once()
+    runtime.stop.assert_awaited_once()
+    assert service._context is None and service._runtime is None
+    assert "private-session-secret" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_failed_query_releases_browser_for_next_request(tmp_path):
+    service = HexdataBrowser(tmp_path, {"enabled": True})
+    service._start_browser = AsyncMock()
+    service._generate_card = AsyncMock(side_effect=RuntimeError("closed"))
+    context = SimpleNamespace(close=AsyncMock())
+    runtime = SimpleNamespace(stop=AsyncMock())
+    service._context, service._runtime = context, runtime
+    with pytest.raises(HexdataError, match="无需重载插件"):
+        await service.get_card("测试#12345")
+    assert service._context is None and service._runtime is None
+    context.close.assert_awaited_once()
+    runtime.stop.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_connected_browser_can_open_new_tabs_even_when_empty(tmp_path):
+    service = HexdataBrowser(tmp_path, {"enabled": True})
+    context = SimpleNamespace(
+        browser=SimpleNamespace(is_connected=Mock(return_value=True)), pages=[]
+    )
+    service._context = context
+    await service._start_browser()
+    assert service._context is context
+
+
+@pytest.mark.asyncio
+async def test_navigation_timeout_is_not_misreported_as_closed_browser(tmp_path):
+    playwright = pytest.importorskip("playwright.async_api")
+    service = HexdataBrowser(tmp_path, {"enabled": True})
+    page = SimpleNamespace(
+        goto=AsyncMock(side_effect=playwright.TimeoutError("private-session-secret")),
+        close=AsyncMock(),
+    )
+    service._context = SimpleNamespace(new_page=AsyncMock(return_value=page))
+    with pytest.raises(HexdataError, match="超时") as error:
+        await service._generate_card("测试#12345")
+    page.close.assert_awaited_once()
+    assert "浏览器已关闭" not in str(error.value)
+    assert "private-session-secret" not in str(error.value)
