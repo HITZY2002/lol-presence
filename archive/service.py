@@ -362,7 +362,16 @@ class ArchiveService:
             binding = stats.normalize_binding(item)
             if binding:
                 bindings.append(binding)
-        return bindings
+        # 同一个 QQ 可能残留旧绑定（换号/改名后重复绑定）：只保留最新的一条。
+        newest: dict[str, dict] = {}
+        for binding in bindings:
+            qq = binding["qq"]
+            previous = newest.get(qq)
+            if previous is None or (
+                binding.get("created_at", 0) >= previous.get("created_at", 0)
+            ):
+                newest[qq] = binding
+        return sorted(newest.values(), key=lambda b: b.get("created_at", 0))
 
     async def _fetch_live(self, puuid: str) -> list[dict]:
         """尽力从宿主 MatchService 拉战绩；不可用/超时都返回空列表。"""

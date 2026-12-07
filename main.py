@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sqlite3
 import time
 
 from astrbot.api import AstrBotConfig, logger
@@ -47,7 +48,7 @@ class _ArchiveHost:
         self.config = plugin._cfg("archive", default={}) or {}
         self.vision_provider = None
         self.champions = plugin.champions
-        self.qq_names = None
+        self.qq_names = plugin.qq_names_map
         self.hexdata_cards_dir = plugin.data_dir / "hexdata-cards"
 
 
@@ -80,6 +81,8 @@ class LolPresencePlugin(Star):
         self._presence_poll_interval = 45
         self._presence_reconcile_interval = 300
         self._presence_cfg: dict = {}
+        self._qq_names_cache: dict[str, str] = {}
+        self._qq_names_at = 0.0
 
     # ---------------- 配置 ----------------
 
@@ -663,6 +666,37 @@ class LolPresencePlugin(Star):
                 return b.qq_id, ""
             return None, f"未找到「{name_args[0]}」的绑定，请让对方先 /lol 绑定"
         return event.get_sender_id(), ""
+
+    def qq_names_map(self) -> dict[str, str]:
+        """从 AstrBot 的 umo_senders 读取 QQ→群昵称，供榜单显示昵称而不是 QQ 号。"""
+        now = time.time()
+        if self._qq_names_cache and now - self._qq_names_at < 300:
+            return dict(self._qq_names_cache)
+        if not self.data_dir:
+            return {}
+        database = self.data_dir.parent / "data_v4.db"
+        if not database.is_file():
+            return dict(self._qq_names_cache)
+        try:
+            conn = sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True)
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "select sender_id, sender_name, updated_at from umo_senders "
+                "where sender_name != '' order by updated_at"
+            ).fetchall()
+            conn.close()
+        except sqlite3.Error as exc:  # noqa: BLE001
+            logger.debug("[LOL] 读取群昵称失败: %s", exc)
+            return dict(self._qq_names_cache)
+        mapping: dict[str, str] = {}
+        for row in rows:
+            qq = str(row["sender_id"] or "").strip()
+            name = str(row["sender_name"] or "").strip()
+            if qq and name:
+                mapping[qq] = name
+        self._qq_names_cache = mapping
+        self._qq_names_at = now
+        return dict(mapping)
 
     async def group_members(self, event: AstrMessageEvent) -> list[str]:
         """群成员 QQ 列表；失败时回退为[发送者]。"""

@@ -74,6 +74,8 @@ class FakeBinding:
     game_name: str
     tag_line: str = "TEST"
     enabled: bool = True
+    created_at: float = 0.0
+    updated_at: float = 0.0
 
 
 class FakePlayers:
@@ -160,22 +162,23 @@ def test_assign_scores_monotonic():
     stats.assign_scores(players, mode="balanced")
     scores = [p["score"] for p in players]
     assert scores[0] > scores[1] > scores[2]
-    # 没有海斗数据时四个维度只有三个可用，缺失维度按中位 50 计
+    # 没有海斗分时按 0 分参与评分（不再算缺失维度）
     assert all(p["data_total"] == 4 for p in players)
-    assert all(p["data_coverage"] == 3 for p in players)
+    assert all(p["data_coverage"] == 4 for p in players)
 
 
 def test_assign_scores_missing_data_midpoint():
     players = [{"qq": "10001", "games": 0}, {"qq": "10002", "games": 0}]
     stats.assign_scores(players)
-    assert [p["score"] for p in players] == [50.0, 50.0]
-    assert all(p["data_coverage"] == 0 for p in players)
+    # 两人都没有海斗/战绩：海斗按 0 分计入，同分并列 → 分数相同
+    assert players[0]["score"] == players[1]["score"]
+    assert all(p["data_coverage"] == 1 for p in players)
 
 
 def test_assign_scores_adjust_clamped():
     players = [{"qq": "10001", "games": 0}]
     stats.assign_scores(players, adjust={"10001": 5})
-    assert players[0]["score"] == 55.0
+    assert players[0]["score"] == 71.0
 
 
 # ---------------- assign_tiers ----------------
@@ -451,3 +454,57 @@ async def test_players_without_bindings_returns_empty(tmp_path):
     players = await service.players(force=True)
     assert players == []
     assert service.status()["source"] == "empty"
+
+
+def test_missing_hexdata_title_is_tangcai():
+    player = {"qq": "10001", "games": 30, "winrate": 60.0, "kda": 4.0, "hexdata": {}}
+    assert stats.make_titles(player, [player]) == ["唐菜"]
+    player["hexdata"] = {"score": 2100}
+    assert "唐菜" not in stats.make_titles(player, [player])
+
+
+@pytest.mark.asyncio
+async def test_bindings_dedupe_keeps_newest(tmp_path):
+    old = FakeBinding("10001", "PU-OLD", "旧号", "111", created_at=100.0)
+    new = FakeBinding("10001", "PU-NEW", "新号", "222", created_at=200.0)
+    host = FakeHost(tmp_path, [old, new], FakeMatches())
+    service = ArchiveService(host)
+    bindings = await service._bindings()
+    assert len(bindings) == 1
+    assert bindings[0]["puuid"] == "PU-NEW"
+    assert bindings[0]["game_name"] == "新号"
+
+
+@pytest.mark.asyncio
+async def test_service_players_floor_keeps_me_in_tier_a(tmp_path):
+    import time as _time
+
+    now_ms = int(_time.time() * 1000)
+    # 11 个玩家：目标 QQ 分数最低，配置 floor 后必须进上等马（A）。
+    bindings = [
+        FakeBinding(f"2000{i}", f"PU-{i}", f"玩家{i}", f"{i:04d}", created_at=float(i))
+        for i in range(11)
+    ]
+    matches = FakeMatches()
+    for i in range(11):
+        puuid = f"PU-{i}"
+        win = i >= 5  # 前面的人更菜
+        matches.history[puuid] = [
+            make_match(
+                f"G-{i}-{g}",
+                [{"puuid": puuid, "kills": 3 + i, "deaths": 8 - i, "assists": 5, "win": win}],
+                end_ms=now_ms - g * 60_000,
+            )
+            for g in range(20)
+        ]
+    host = FakeHost(
+        tmp_path,
+        bindings,
+        matches,
+        config={"enabled": True, "max_games": 20, "floor": "20000=A"},
+    )
+    service = ArchiveService(host)
+    players = await service.players()
+    target = next(p for p in players if p["qq"] == "20000")
+    assert target["tier"]["key"] in {"S", "A"}
+    assert target["score"] >= 0

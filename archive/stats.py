@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import math
+
 import time
 from collections import Counter
 
@@ -113,6 +115,8 @@ def normalize_binding(binding) -> dict | None:
         "puuid": puuid,
         "game_name": str(_get(binding, "game_name", "") or "").strip(),
         "tag": str(_get(binding, "tag", None) or _get(binding, "tag_line", "") or "").strip(),
+        "created_at": float(_get(binding, "created_at", 0) or 0),
+        "updated_at": float(_get(binding, "updated_at", 0) or 0),
         "enabled": True,
     }
 
@@ -436,9 +440,8 @@ def _dim_values(players: list[dict]) -> dict[str, dict[str, float]]:
 
     for player in players:
         qq = player["qq"]
-        hex_score = _hex_value(player)
-        if hex_score > 0:
-            values["hex"][qq] = hex_score
+        # 要求：没有海斗分也按 0 分参与评分（而不是跳过该维度拿中位分）。
+        values["hex"][qq] = _hex_value(player)
 
         games = player.get("games") or 0
         if games >= 10:
@@ -458,10 +461,20 @@ def percentile(values: dict[str, float]) -> dict[str, float]:
     total = len(ordered)
     if total == 1:
         return {ordered[0][0]: 100.0}
-    return {
-        qq: round(100 * (total - 1 - index) / (total - 1), 1)
-        for index, (qq, _value) in enumerate(ordered)
-    }
+    # 同分同名次：相同数值取相同百分位（按并列组的平均位置），
+    # 避免“都没有海斗分”时被随机排成 100/50 造成不公平。
+    result: dict[str, float] = {}
+    index = 0
+    while index < total:
+        end = index
+        while end + 1 < total and ordered[end + 1][1] == ordered[index][1]:
+            end += 1
+        position = (index + end) / 2
+        pct = round(100 * (total - 1 - position) / (total - 1), 1)
+        for offset in range(index, end + 1):
+            result[ordered[offset][0]] = pct
+        index = end + 1
+    return result
 
 
 def assign_scores(
@@ -534,9 +547,11 @@ def apply_floors(players: list[dict], floors: dict[str, str] | None = None) -> N
         if not target_player:
             continue
         _, high = TIERS[idx]["range"]
-        limit = max(1, min(total, int(total * high) if high < 1 else total))
+        # 目标档位的最后一个名次：把分数顶到「该档最后一名 + 0.1」，
+        # 自己就会正好补在该档最后一名，而不是抢到靠前的位置。
+        last_index = max(0, min(total - 1, math.ceil(total * high) - 1))
         ranked = sorted((p.get("score", 0) for p in players), reverse=True)
-        boundary = ranked[limit - 1] if limit - 1 < len(ranked) else ranked[-1]
+        boundary = ranked[last_index] if last_index < len(ranked) else ranked[-1]
         before = target_player.get("score", 0)
         if before < boundary:
             target_player["score"] = round(boundary + 0.1, 1)
@@ -652,6 +667,9 @@ def make_titles(player: dict, peers: list[dict] | None = None) -> list[str]:
     """按全群相对位置给称号，避免每个人都拿到同一组标签。"""
     peers = peers or [player]
     games = player.get("games") or 0
+    if _hex_value(player) <= 0:
+        # 没有海斗分：称号固定“唐菜”（不参与其它称号评选）。
+        return ["唐菜"]
     qq = player["qq"]
     titles: list[str] = []
 

@@ -68,6 +68,7 @@
   .trow img { width: 34px; height: 34px; object-fit: cover; border: 1px solid var(--line); }
   .trow .who .nm { font-size: 12.5px; color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .trow .who .id { font-size: 10px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trow .who .ttl { font-size: 9.5px; color: var(--gold); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .trow .tier { font-size: 10.5px; text-align: center; padding: 3px 0; border: 1px solid; }
   .trow .score .v { font-size: 15px; font-weight: 800; color: var(--gold); }
   .trow .score .track { height: 3px; background: var(--line2); margin-top: 4px; }
@@ -106,7 +107,7 @@
       {% if p.avatar_url %}<img src="{{ p.avatar_url }}" alt="">{% endif %}
       <div class="pn">
         <div class="nm">{{ p.name }}</div>
-        <div class="tg">{{ p.game_name }}#{{ p.tag }}</div>
+        <div class="tg">{{ p.game_name }}#{{ p.tag }}{% if p.titles %} · {{ p.titles[0] }}{% endif %}</div>
       </div>
       <div class="ps">
         <div class="v">{{ "%.1f"|format(p.score) }}</div>
@@ -139,6 +140,7 @@
       <div class="who">
         <div class="nm">{{ p.name }}</div>
         <div class="id">{{ p.game_name }}#{{ p.tag }}</div>
+        {% if p.titles %}<div class="ttl">{{ p.titles[0] }}</div>{% endif %}
       </div>
       <div class="tier" style="color: {{ p.tier.color }}; border-color: {{ p.tier.color }}66; background: {{ p.tier.color }}12">{{ p.tier.name }}</div>
       <div class="score">
