@@ -105,8 +105,13 @@ class SgpProvider(MatchProvider):
                 )
                 if not token:
                     raise SgpAuthError("entitlements token unavailable from LCU")
+                exp = _jwt_exp(token) or (time.time() + 1800)
+                if exp <= time.time() + 60:
+                    # 国服客户端的 entitlements token 有时不会自动续期；
+                    # 出现过期 token 时交给调用方降级到 league-session token。
+                    raise SgpAuthError("entitlements token expired in LCU")
                 self._entitlements = token
-                self._entitlements_exp = _jwt_exp(token) or (time.time() + 1800)
+                self._entitlements_exp = exp
                 return token
             else:  # league-session
                 if (
@@ -157,27 +162,47 @@ class SgpProvider(MatchProvider):
         状态管理：token 变化即刷新，不等待下一次调用）。
         """
         s = await self._session_http()
-        for attempt in range(2):
-            token = await self._get_token(token_kind)
-            async with s.get(
-                f"{self.base_url}{path}",
-                proxy=self.proxy or None,
-                params=params,
-                headers={"Authorization": f"Bearer {token}"},
-            ) as resp:
-                if resp.status == 401:
-                    await self.invalidate_tokens()
-                    if attempt == 0:
-                        continue
-                    raise SgpAuthError("sgp 401 after token refresh")
-                if resp.status == 404:
-                    return {}
-                if resp.status == 429:
-                    raise SgpRateLimitError("sgp 429 rate limited")
-                if resp.status >= 500:
-                    raise SgpError(f"sgp server error {resp.status}")
-                return await resp.json(content_type=None) or {}
-        raise SgpAuthError("sgp 401 after token refresh")
+        kinds = [token_kind]
+        if token_kind == "entitlements":
+            # 国服 entitlements token 过期后 LCU 可能继续返回旧 token，
+            # league-session token 对 match-history 接口同样有效，作为兜底。
+            kinds.append("league-session")
+        last_error: SgpAuthError | None = None
+        for kind in kinds:
+            for attempt in range(2):
+                try:
+                    token = await self._get_token(kind)
+                except SgpAuthError as exc:
+                    last_error = exc
+                    break
+                async with s.get(
+                    f"{self.base_url}{path}",
+                    proxy=self.proxy or None,
+                    params=params,
+                    headers={"Authorization": f"Bearer {token}"},
+                ) as resp:
+                    if resp.status == 401:
+                        last_error = SgpAuthError(
+                            f"sgp 401 ({kind} token)"
+                        )
+                        if kind == "entitlements":
+                            self._entitlements = None
+                        else:
+                            self._league_session = None
+                        if attempt == 0:
+                            continue
+                        break
+                    if resp.status == 403 and kind == "entitlements":
+                        last_error = SgpAuthError("sgp 403 (entitlements token)")
+                        break
+                    if resp.status == 404:
+                        return {}
+                    if resp.status == 429:
+                        raise SgpRateLimitError("sgp 429 rate limited")
+                    if resp.status >= 500:
+                        raise SgpError(f"sgp server error {resp.status}")
+                    return await resp.json(content_type=None) or {}
+        raise last_error or SgpAuthError("sgp auth failed")
 
     async def close(self) -> None:
         if self._session and not self._session.closed:
