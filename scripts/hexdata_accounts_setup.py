@@ -28,7 +28,7 @@ from services.hexdata_mail import (  # noqa: E402
     read_service_settings,
 )
 
-MAX_ACCOUNTS = 8
+MAX_ACCOUNTS = 12
 
 
 def _load_primary(paths: list[Path]) -> tuple[str, str, str, Path]:

@@ -75,7 +75,7 @@ class _Account:
 class HexdataBrowser:
     """Use isolated persistent profiles without reading session credentials."""
 
-    MAX_CONCURRENCY = 4
+    MAX_CONCURRENCY = 10
 
     def __init__(self, data_dir: Path, config: dict):
         self.enabled = bool(config.get("enabled", False))
