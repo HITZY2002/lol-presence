@@ -10,7 +10,7 @@ host 约定（鸭子类型，全部用 getattr 兼容）
     必选。提供 ``async all_bindings() -> list``。每项至少有
     ``qq_id / puuid / game_name / tag_line / enabled`` 字段或属性。
 ``host.matches``
-    必选。提供 ``async get_history(puuid, count=60) -> list[MatchSummary]``，
+    必选。提供 ``async get_history(puuid, count=100) -> list[MatchSummary]``，
     可能抛异常（数据源不可用）。若同一个 matches 服务还提供
     ``async get_ranked(puuid)``（返回带 ``tier / division / league_points /
     queue_type / display`` 的条目列表），则会顺带拉段位；没有就跳过。
@@ -67,7 +67,7 @@ RANK_TIMEOUT = 15.0
 # 能取到数据的时间/人数/来源统计写进 status()，方便宿主指令调试
 _DEFAULT_CONFIG: dict = {
     "enabled": False,
-    "max_games": 60,
+    "max_games": 100,
     "cache_seconds": 6 * 3600,
     "score_mode": "balanced",
     "adjust": "",

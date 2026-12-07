@@ -202,6 +202,7 @@ def rank_context(
     *,
     width: int = 900,
     theme_name: str = "hextech",
+    max_games: int = 100,
 ) -> dict:
     """``templates/lol_rank.html`` 的模板上下文。"""
     players = sorted(players, key=lambda p: p.get("rank_no", 999))
@@ -229,6 +230,7 @@ def rank_context(
         "theme_css": themes.css_vars(theme),
         "group_name": group_name,
         "total": len(players),
+        "max_games": max_games,
         "bands": bands,
         "players": rows,
         "podium": [

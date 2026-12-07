@@ -173,6 +173,31 @@ WebUI → 插件 → LOL 上线提醒 → 配置：
 > 自动更新只会驱动本机启动器完成「退出→更新→重启」这一流程；国服客户端的登录态是否自动恢复取决于
 > 客户端自身的「记住密码 / 免密登录」设置。不要把账号密码写进配置或群消息。
 
+## SGP 网络方案（国服战绩接口被出口拦截时）
+
+国服 SGP 网关是 `https://{server}-sgp.lol.qq.com:21019`。部分家宽/校园网会对该端口的
+TLS 握手直接重置（TCP 能连、TLS 立刻 EOF），表现为 `/lol战绩`、`/lol段位` 全部失败，
+但客户端在线状态、海斗查分正常。
+
+推荐用 **WireGuard/WireSock 连一台国内中转（如阿里云）**，并做**目的地分流**：只让
+SGP/RSO 的目标 IP 走隧道，其余流量（LLM、QQ、浏览器）保持原样：
+
+1. 先在 WireSock 里导入一份到中转服务器的隧道配置（全量或已有配置均可）；
+2. 生成只路由 SGP/RSO 的配置：
+   `python scripts/wiresock_sgp_profile.py --input full.conf --output lol-sgp-all.conf`
+3. 导入并连接：
+   ```
+   wiresock-connect-cli import D:\path\lol-sgp-all.conf
+   wiresock-connect-cli connect lol-sgp-all -exit
+   ```
+4. 插件配置 **`match_provider.proxy` 必须留空**——填 HTTP 代理会让 SGP 请求绕过隧道；
+5. `/lol状态` 或日志里看到「实时战绩」恢复即成功。看门狗脚本可周期检查
+   `wiresock-connect-cli status`，未连接时自动 `connect lol-sgp-all -exit`。
+
+> 该方案只把战绩接口流量交给中转服务器，不上传账号密码；隧道配置含私钥，
+> 必须留在本机，禁止提交到仓库或群聊。无中转服务器时，插件会在 SGP 不可用时
+> 自动回退缓存并明确标注。
+
 ## 播报逻辑
 
 - 状态机：`OFFLINE / ONLINE / LOBBY / MATCHMAKING / CHAMP_SELECT / IN_GAME`
