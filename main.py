@@ -45,7 +45,11 @@ class _ArchiveHost:
         self.matches = plugin.matches
         self.presence = plugin.presence
         self.data_dir = plugin.data_dir
-        self.config = plugin._cfg("archive", default={}) or {}
+        config = dict(plugin._cfg("archive", default={}) or {})
+        # 配置里用的是 hexdata_read；archive 模块内部读的是 hexdata。
+        if "hexdata" not in config:
+            config["hexdata"] = bool(config.get("hexdata_read", True))
+        self.config = config
         self.vision_provider = None
         self.champions = plugin.champions
         self.qq_names = plugin.qq_names_map
@@ -674,7 +678,8 @@ class LolPresencePlugin(Star):
             return dict(self._qq_names_cache)
         if not self.data_dir:
             return {}
-        database = self.data_dir.parent / "data_v4.db"
+        # data_dir = AstrBot/data/plugin_data/<plugin>；v4 库在 AstrBot/data/。
+        database = self.data_dir.parents[1] / "data_v4.db"
         if not database.is_file():
             return dict(self._qq_names_cache)
         try:

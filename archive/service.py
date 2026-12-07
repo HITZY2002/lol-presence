@@ -477,9 +477,7 @@ class ArchiveService:
             return
         if self.cards_dir is None:
             return
-        if self.vision_provider is None:
-            logger.debug("[archive] 没有视觉 provider，跳过海斗读卡")
-            return
+        # 没有视觉模型时仍允许使用已缓存的读卡结果（无需重新识别）。
         if self._hex_reader is None:
             self._hex_reader = HexdataReader(
                 self.cards_dir, self.hexdata_cache_path, provider=self.vision_provider
@@ -487,7 +485,8 @@ class ArchiveService:
         else:
             self._hex_reader.provider = self.vision_provider
         try:
-            cards = await self._hex_reader.load(max_new=self.hexdata_max_new)
+            max_new = self.hexdata_max_new if self.vision_provider is not None else 0
+            cards = await self._hex_reader.load(max_new=max_new)
         except Exception as exc:  # noqa: BLE001
             logger.warning("[archive] 海斗读卡失败：%s", exc)
             return
