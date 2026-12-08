@@ -25,11 +25,11 @@ host 约定（鸭子类型，全部用 getattr 兼容）
 ``host.config``
     可选，dict：本模块配置。支持的键（含默认值）：
     ``enabled`` (False, 仅提示宿主是否注册指令，不影响本服务调用) /
-    ``max_games`` (60) / ``cache_seconds`` (21600, 即 6 小时) /
+    ``max_games`` (100) / ``cache_seconds`` (21600, 即 6 小时) /
     ``score_mode`` (balanced, 可选 hex / performance) /
     ``adjust`` ("", ``QQ=+5`` 行文本) / ``floor`` ("", ``QQ=档位`` 行文本) /
-    ``theme`` ("hextech", 可填 random) /
-    ``viewport_width`` (900) /
+    ``theme`` ("random") /
+    ``viewport_width`` (1080) /
     ``t2i_endpoint`` ("http://127.0.0.1:6191/text2img"，源插件同款默认值) /
     ``t2i_token`` ("") / ``hexdata`` (True) / ``hexdata_max_new`` (12)。
     同时兼容 ``render.endpoint`` / ``render.token`` / ``render.viewport_width`` /
@@ -72,8 +72,8 @@ _DEFAULT_CONFIG: dict = {
     "score_mode": "balanced",
     "adjust": "",
     "floor": "",
-    "theme": "hextech",
-    "viewport_width": 900,
+    "theme": "random",
+    "viewport_width": 1080,
     "t2i_endpoint": "http://127.0.0.1:6191/text2img",
     "t2i_token": "",
     "hexdata": True,
@@ -110,8 +110,8 @@ class ArchiveService:
     """战力档案服务。
 
     构造签名：``ArchiveService(host)``，host 约定见模块 docstring。
-    ``config`` 缺省时按 ``_DEFAULT_CONFIG`` 取默认值（海克斯主题、6 小时缓存、
-    每人最多 60 局）。一条实时战绩都拿不到时会回退上一次缓存并把
+    ``config`` 缺省时按 ``_DEFAULT_CONFIG`` 取默认值（随机主题、6 小时缓存、
+    每人最多 100 局）。一条实时战绩都拿不到时会回退上一次缓存并把
     ``player["stale"]`` 标记为 True，供模板提示「显示上次缓存」。
     """
 
@@ -138,7 +138,10 @@ class ArchiveService:
             str(_lookup(self.config, "floor", "score.floor", default="") or "")
         )
         self.theme_name = str(
-            _lookup(self.config, "theme", "render.theme", default="ionia") or "ionia"
+            _lookup(
+                self.config, "theme", "render.theme", default=_DEFAULT_CONFIG["theme"]
+            )
+            or _DEFAULT_CONFIG["theme"]
         )
         self.viewport_width = int(
             _lookup(
@@ -257,7 +260,7 @@ class ArchiveService:
     async def render_card(
         self, player: dict, group_name: str = "", theme: str | None = None
     ) -> str:
-        """渲染单人战力卡，返回本地 PNG 路径。"""
+        """渲染单人战力卡，返回本地图片路径。"""
         context = presentation.card_context(
             player,
             group_name,
@@ -276,7 +279,7 @@ class ArchiveService:
     async def render_rank(
         self, players: list[dict], group_name: str = "", theme: str | None = None
     ) -> str:
-        """渲染全群战力榜，返回本地 PNG 路径。
+        """渲染全群战力榜，返回本地图片路径。
 
         Args:
             theme: 可选主题名（ionia/demacia/darksouls/ai_moe/arcane/

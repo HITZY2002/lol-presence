@@ -27,5 +27,8 @@ def filter(*_a, **_k):
     return deco
 
 
+filter.command = filter
+
+
 class AstrMessageEvent:
     pass

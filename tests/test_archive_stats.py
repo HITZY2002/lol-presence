@@ -332,7 +332,7 @@ def test_service_defaults(tmp_path):
     assert service.max_games == 100
     assert service.cache_seconds == 6 * 3600
     assert service.score_mode == "balanced"
-    assert service.theme_name == "ionia"
+    assert service.theme_name == "random"
     assert service.viewport_width == 1080
     assert service.endpoint == "http://127.0.0.1:6191/text2img"
     assert service.cache_path == tmp_path / "lol_archive_cache.json"

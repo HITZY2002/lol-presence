@@ -1,7 +1,7 @@
 """HTML 渲染（移植自 astrbot_plugin_lol_archive/core/render.py）。
 
 沿用原插件的 T2I 方案：本地 HTTP 渲染服务（默认
-``http://127.0.0.1:6191/text2img``）+ jinja2 模板，返回 PNG 临时文件路径。
+``http://127.0.0.1:6191/text2img``）+ jinja2 模板，返回临时图片路径。
 jinja2 是 AstrBot 运行环境的既有依赖，这里做延迟导入：
 没有装 jinja2 的环境仍可导入本模块，只有真正渲染时才报 ``RenderError``。
 """
@@ -71,7 +71,7 @@ async def render_image(
         "json": False,
         "options": {
             "full_page": True,
-            "type": "png",
+            "type": "jpeg",
             "quality": 90,
             "viewport_width": width,
             "viewport_height": 900,
@@ -97,14 +97,16 @@ async def render_image(
 
 
 def _save_temp_img(data: bytes) -> str:
-    """优先用 AstrBot 的临时图片目录，独立环境回退到系统临时目录。"""
+    """Save a screenshot with an extension matching its payload."""
     try:
-        from astrbot.core.utils.io import save_temp_img
-    except Exception:  # noqa: BLE001 - 非 AstrBot 运行时（如单测）走回退
-        save_temp_img = None
-    if save_temp_img is not None:
-        return str(save_temp_img(data))
-    fd, path = tempfile.mkstemp(prefix="lol_archive_", suffix=".png")
+        from astrbot.core.utils.astrbot_path import get_astrbot_temp_path
+    except ImportError:
+        directory = None
+    else:
+        directory = Path(get_astrbot_temp_path())
+        directory.mkdir(parents=True, exist_ok=True)
+    suffix = ".png" if data.startswith(b"\x89PNG") else ".jpg"
+    fd, path = tempfile.mkstemp(prefix="lol_archive_", suffix=suffix, dir=directory)
     with os.fdopen(fd, "wb") as handle:
         handle.write(data)
     return path
@@ -113,7 +115,7 @@ def _save_temp_img(data: bytes) -> str:
 async def render_to_file(
     endpoint: str, token: str, html: str, *, width: int = 900, scale_level: str = "high"
 ) -> str:
-    """渲染并落盘，返回本地 PNG 路径。"""
+    """渲染并落盘，返回本地图片路径。"""
     data = await render_image(
         endpoint, token, html, width=width, scale_level=scale_level
     )

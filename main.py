@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from astrbot.api import AstrBotConfig, logger
-from astrbot.api.event import AstrMessageEvent, filter
+from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import At, AtAll, Image
 from astrbot.api.star import Context, Star, StarTools, register
 
@@ -60,7 +60,7 @@ class _ArchiveHost:
         )
 
 
-@register("astrbot_plugin_lol_presence", "HITZY2002", "英雄联盟国服上线提醒", "v1.4.0")
+@register("astrbot_plugin_lol_presence", "HITZY2002", "英雄联盟国服上线提醒", "v1.4.1")
 class LolPresencePlugin(Star):
     """英雄联盟国服上线提醒：上号/开局/结算自动播报 + /lol 查询指令。"""
 
@@ -573,13 +573,6 @@ class LolPresencePlugin(Star):
             return
         args = self._tail_args(event, "lol榜", "LOL榜", "战力榜")
         force = bool(args) and args[0] in ("刷新", "refresh")
-        theme = None
-        if args and not force:
-            from .archive.rank_themes import THEME_KEYS, LEGACY
-
-            candidate = str(args[0]).strip().lower()
-            if candidate in THEME_KEYS or candidate in LEGACY:
-                theme = candidate
         if force and not await self._is_group_admin(event):
             yield event.plain_result("刷新榜单需要管理员权限。")
             return
@@ -594,17 +587,23 @@ class LolPresencePlugin(Star):
             return
         try:
             path = await self.archive.render_rank(
-                players, await self._group_display_name(event), theme=theme
+                players, await self._group_display_name(event)
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("[LOL] archive 榜单渲染失败: %s", exc)
             yield event.plain_result("榜单渲染失败，请检查渲染服务后重试。")
             return
-        yield event.chain_result([Image.fromFileSystem(path)])
+        try:
+            await event.send(MessageChain(chain=[Image.fromFileSystem(path)]))
+        except Exception as exc:
+            logger.warning("[LOL] Ranking image delivery failed: %s", exc)
+            yield event.plain_result(
+                f"榜单图片发送失败。当前有 {len(players)} 人上榜，请稍后重试。"
+            )
 
     @filter.command("lol档案", alias={"LOL档案", "战力档案"})
     async def cmd_archive_card(self, event: AstrMessageEvent):
-        """/lol档案 [@某人/绑定名] [主题] —— 单人 LOL 战力档案卡。"""
+        """/lol档案 [@某人/绑定名] —— 单人 LOL 战力档案卡。"""
         guard = self._archive_unavailable(event)
         if guard is not None:
             yield guard
@@ -618,16 +617,18 @@ class LolPresencePlugin(Star):
         if not players:
             yield event.plain_result("还没有可用的战力数据：先让群友 /lol 绑定，并确保客户端在线。")
             return
-        at = self._at_qq(event)
+        bot_id = str(event.get_self_id())
+        at = next(
+            (
+                qq
+                for part in event.get_messages()
+                if isinstance(part, At)
+                and (qq := str(part.qq)).isdigit()
+                and qq != bot_id
+            ),
+            None,
+        )
         args = self._tail_args(event, "lol档案", "LOL档案", "战力档案")
-        theme = None
-        if args:
-            from .archive.rank_themes import LEGACY, THEME_KEYS
-
-            candidate = args[-1].lower()
-            if candidate in THEME_KEYS or candidate in LEGACY:
-                theme = candidate
-                args.pop()
         target = at or (event.get_sender_id() if not args else None)
         if target is None:
             query = " ".join(args).strip()
@@ -642,13 +643,20 @@ class LolPresencePlugin(Star):
             return
         try:
             path = await self.archive.render_card(
-                player, await self._group_display_name(event), theme=theme
+                player, await self._group_display_name(event)
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("[LOL] archive 档案卡渲染失败: %s", exc)
             yield event.plain_result("档案卡渲染失败，请检查渲染服务后重试。")
             return
-        yield event.chain_result([Image.fromFileSystem(path)])
+        try:
+            await event.send(MessageChain(chain=[Image.fromFileSystem(path)]))
+        except Exception as exc:
+            logger.warning("[LOL] Player dossier image delivery failed: %s", exc)
+            name = player.get("riot_id") or player.get("game_name") or "该群友"
+            score = player.get("score")
+            details = f"综合战力：{score}/100。" if score is not None else ""
+            yield event.plain_result(f"「{name}」档案图片发送失败。{details}请稍后重试。")
 
     # ----- 供 commands/ 模块使用的辅助 -----
 

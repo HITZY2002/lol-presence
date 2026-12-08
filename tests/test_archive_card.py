@@ -1,4 +1,15 @@
+from io import BytesIO
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from astrbot.api.message_components import At
+from PIL import Image
+
 from astrbot_plugin_lol_presence.archive import presentation, rank_themes, render
+from astrbot_plugin_lol_presence.archive.service import ArchiveService
+from astrbot_plugin_lol_presence.main import LolPresencePlugin
 
 
 def test_card_reuses_rank_assets_and_shows_sample_scope(tmp_path):
@@ -53,3 +64,69 @@ def test_card_marks_index_only_and_uses_no_phantom_peer_average():
     assert "实际 7 局" in html
     assert "无对局明细" in html
     assert "未定级" in html
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reject_image", [False, True])
+async def test_dossier_uses_member_mention_and_handles_delivery(reject_image):
+    requested = {"qq": "97", "game_name": "被查询玩家", "score": 62}
+    plugin = LolPresencePlugin.__new__(LolPresencePlugin)
+    plugin.archive = SimpleNamespace(
+        players=AsyncMock(return_value=[{"qq": "23"}, requested]),
+        render_card=AsyncMock(return_value="lol_archive.jpg"),
+    )
+    event = SimpleNamespace(
+        message_str="lol档案 @被查询成员(97)",
+        get_messages=lambda: [At(qq="10"), At(qq=97)],
+        get_self_id=lambda: "10",
+        get_sender_id=lambda: "23",
+        get_group=AsyncMock(return_value=SimpleNamespace(group_name="测试群")),
+        send=AsyncMock(side_effect=RuntimeError("rejected") if reject_image else None),
+        plain_result=lambda text: text,
+    )
+
+    results = [result async for result in plugin.cmd_archive_card(event)]
+
+    plugin.archive.render_card.assert_awaited_once_with(requested, "测试群")
+    event.send.assert_awaited_once()
+    assert event.send.await_args.args[0][0].file == "lol_archive.jpg"
+    if reject_image:
+        assert results == [
+            "「被查询玩家」档案图片发送失败。综合战力：62/100。请稍后重试。"
+        ]
+    else:
+        assert not results
+
+
+@pytest.mark.asyncio
+async def test_archive_default_draws_a_theme_for_each_render(tmp_path, monkeypatch):
+    selections = iter(("ionia", "demacia", "vct", "arcane"))
+
+    def draw(options):
+        assert options == rank_themes.THEME_KEYS
+        return next(selections)
+
+    monkeypatch.setattr("random.choice", draw)
+    send = AsyncMock(return_value="lol_archive.jpg")
+    monkeypatch.setattr(render, "render_to_file", send)
+    service = ArchiveService(SimpleNamespace(config={}, data_dir=tmp_path))
+    player = {"qq": "23", "rank_no": 1, "rank_total": 1}
+    await service.render_rank([player])
+    await service.render_rank([player])
+    await service.render_card(player)
+    await service.render_card(player)
+    for call, key in zip(
+        send.await_args_list, ("ionia", "demacia", "vct", "arcane"), strict=True
+    ):
+        assert f'data-theme="{key}"' in call.args[2]
+
+
+@pytest.mark.parametrize(("fmt", "suffix"), [("JPEG", ".jpg"), ("PNG", ".png")])
+def test_archive_image_extension_matches_payload(tmp_path, monkeypatch, fmt, suffix):
+    monkeypatch.setattr(render.tempfile, "tempdir", str(tmp_path))
+    data = BytesIO()
+    Image.new("RGB", (2, 2)).save(data, format=fmt)
+    path = Path(render._save_temp_img(data.getvalue()))
+    assert path.suffix == suffix
+    with Image.open(path) as img:
+        assert img.format == fmt
