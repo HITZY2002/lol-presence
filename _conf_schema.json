@@ -324,7 +324,7 @@
           "vct"
         ],
         "default": "ionia",
-        "hint": "7 套风格主题：ionia/demacia/darksouls/ai_moe/arcane/horseracing/vct；random 每次随机。也可用 /lol榜 <主题名> 临时切换。"
+        "hint": "榜单和个人档案共用 7 套主题；random 每次随机。可用 /lol榜 <主题名> 或 /lol档案 [@某人] <主题名> 临时切换。"
       },
       "max_games": {
         "description": "每人统计场次",

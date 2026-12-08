@@ -1,3 +1,5 @@
 aiohttp>=3.9
 aiosqlite>=0.19
+Jinja2>=3.1
+Pillow>=10
 playwright>=1.45

@@ -1,264 +1,121 @@
-<!DOCTYPE html>
-<html lang="zh-CN" data-theme="{{ theme.key }}" class="theme-{{ theme.key }}">
+<!doctype html>
+<html lang="zh-CN" data-theme="{{ theme.key }}">
 <head>
 <meta charset="utf-8">
 <title>本群 LOL 战力榜</title>
-<style>
-  :root{
-{{ theme_css|safe }}
-    --track: 40px 46px minmax(0,1fr) 136px 68px 56px 104px 66px;
-    --gap: 10px;
-  }
-  *{margin:0;padding:0;box-sizing:border-box}
-  html,body{width:1080px;min-width:1080px;max-width:1080px;overflow-x:hidden}
-  body{font-family:var(--font-sans);color:var(--text);background:var(--bg);
-    -webkit-font-smoothing:antialiased;text-rendering:geometricPrecision}
-  .num,.score-v,.head-right .num,.hai,.win,.kda{font-family:var(--font-num);font-variant-numeric:tabular-nums}
-  .board{width:1080px;margin:0 auto}
-  /* ---------- header ---------- */
-  .head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;position:relative}
-  .head-left{min-width:0;flex:1}
-  .head h1{line-height:1.02}
-  .head .sub{display:block}
-  .head .meta{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .head-right{text-align:right;flex:0 0 auto;position:relative;z-index:2}
-  .head-right .reg{display:block}
-  .head-right .num{display:block}
-  .head-right .num small{font-size:12px;font-family:var(--font-sans);margin-left:2px}
-  .head-right .ts{display:block;margin-top:6px}
-  .head-hr{display:block;height:2px;margin:16px 0 18px}
-  /* ---------- podium 2-1-3 ---------- */
-  .podium{display:grid;grid-template-columns:1fr 1.12fr 1fr;align-items:end;gap:14px;margin-bottom:22px}
-  .podium-card{position:relative;display:flex;flex-direction:column;gap:8px;padding:14px 15px 12px;
-    border-radius:var(--radius);min-width:0;overflow:hidden}
-  .podium-card .top{display:flex;align-items:center;gap:9px;min-width:0}
-  .podium-card .medal{font-family:var(--font-num);font-weight:800;font-size:15px;line-height:1;
-    width:26px;height:26px;display:flex;align-items:center;justify-content:center;flex:0 0 auto;
-    border:1px solid currentColor;border-radius:50%;color:var(--gold2)}
-  .podium-card .ava{width:66px;height:66px;flex:0 0 auto;position:relative}
-  .podium-card.p1 .ava{width:74px;height:74px}
-  .podium-card .ava img{width:100%;height:100%;object-fit:cover;border-radius:50%;
-    border:2px solid rgba(255,255,255,.32);background:#0c1116}
-  .podium-card .ava::after{content:"";position:absolute;inset:-3px;border-radius:50%;
-    border:1px solid currentColor;opacity:.45;pointer-events:none}
-  .podium-card .pn{min-width:0;display:flex;flex-direction:column;gap:3px}
-  .podium-card .pn .nm{font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .podium-card .pn .tg{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .podium-card .tier-badge{align-self:flex-start;font-size:10px;letter-spacing:.16em;padding:2px 7px;
-    border:1px solid currentColor;border-radius:3px;white-space:nowrap;flex:0 0 auto}
-  .podium-card .podium-title{display:inline-block;align-self:flex-start;width:auto;max-width:100%;
-    font-size:10px;line-height:1.2;padding:2px 8px;border-radius:3px;white-space:nowrap;
-    overflow:hidden;text-overflow:ellipsis;background:var(--panel2);border:1px solid var(--line-strong);color:var(--gold2)}
-  .podium-card .score-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:2px}
-  .podium-card .score-row .v{font-size:34px;font-weight:800;line-height:1;color:var(--gold2)}
-  .podium-card .score-row .lb{font-size:9.5px;letter-spacing:.24em;color:var(--muted)}
-  .podium-card .mini{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px;
-    padding-top:8px;border-top:1px solid var(--line)}
-  .podium-card .mini .cell{min-width:0;text-align:center}
-  .podium-card .mini .k{font-size:9px;color:var(--muted);white-space:nowrap}
-  .podium-card .mini .v{font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-    font-family:var(--font-num);font-variant-numeric:tabular-nums}
-  .podium-card.p1::before{content:"";position:absolute;left:0;top:0;width:100%;height:3px;background:currentColor;opacity:.6}
-  .podium .p2{padding-bottom:16px}
-  .podium .p1{min-height:calc(var(--p1-h,246px));transform:translateY(-24px)}
-  .podium .p3{padding-bottom:16px}
-  /* ---------- tier groups ---------- */
-  .tier-note{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:8px 14px;
-    border:1px dashed var(--line-strong);border-radius:calc(var(--radius) / 1.5);
-    font-size:12px;color:var(--muted);letter-spacing:.06em}
-  .tier-note b{color:var(--gold2);font-weight:700}
-  .tier-group{display:grid;grid-template-columns:88px minmax(0,1fr);gap:12px;margin-bottom:14px;
-    align-items:start}
-  .tier-anchor{position:relative;min-width:0;padding:12px 8px 12px;display:flex;flex-direction:column;
-    align-items:center;justify-content:flex-start;gap:4px;border-radius:var(--radius);min-height:96px}
-  .tier-anchor .letter{font-size:30px;font-weight:900;line-height:1}
-  .tier-anchor .tname{font-size:11px;letter-spacing:.14em;white-space:nowrap}
-  .tier-anchor .count{font-family:var(--font-num);font-size:12px;color:var(--muted);white-space:nowrap}
-  .tier-anchor .hollow{font-size:8px;letter-spacing:.22em;color:var(--tier-d)}
-  .tier-anchor .stamp-seal{border:1px solid currentColor;padding:1px 4px;font-size:8px;letter-spacing:.14em;
-    transform:rotate(-7deg);margin-top:2px;white-space:nowrap}
-  .tier-anchor .mascot{width:52px;height:52px;object-fit:cover;border-radius:50%;margin-bottom:2px}
-  .tier-anchor .mascot-svg{width:52px;height:52px;margin-bottom:2px}
-  .tier-anchor .sticker{font-size:7.5px;line-height:1.3;text-align:center;color:var(--muted);
-    max-width:74px;letter-spacing:.02em}
-  .tier-rows{min-width:0;display:flex;flex-direction:column;gap:6px}
-  .thead,.trow{display:grid;grid-template-columns:var(--track);align-items:center;column-gap:var(--gap);
-    min-width:0;border-radius:calc(var(--radius) / 2)}
-  .thead{font-size:10px;letter-spacing:.14em;color:var(--muted);padding:7px 12px;text-transform:uppercase}
-  .trow{padding:8px 12px;min-height:var(--row-h);position:relative}
-  .trow .rank-num{font-family:var(--font-num);font-size:15px;font-weight:800;color:var(--gold2);
-    text-align:center;font-variant-numeric:tabular-nums}
-  .trow .ava{width:38px;height:38px}
-  .trow .ava img{width:100%;height:100%;object-fit:cover;border-radius:50%;
-    border:1px solid rgba(255,255,255,.22);background:#0c1116;display:block}
-  .trow .who{min-width:0;overflow:hidden;display:flex;flex-direction:column;gap:2px}
-  .trow .line1{display:flex;align-items:center;gap:8px;min-width:0}
-  .trow .nick{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-    font-size:12.5px;font-weight:700}
-  .chip.title{flex-shrink:0;white-space:nowrap;font-size:9.5px;line-height:1.2;padding:2px 7px;
-    border-radius:3px;max-width:132px;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:middle}
-  .trow .line2{display:flex;align-items:center;gap:6px;min-width:0;font-size:10px;color:var(--muted)}
-  .trow .gid{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .games-badge{flex:0 0 auto;font-size:9px;color:var(--gold2);border:1px solid var(--line-strong);
-    border-radius:2px;padding:0 3px;line-height:14px;white-space:nowrap;font-family:var(--font-num)}
-  .trow .score-cell{min-width:0;display:flex;flex-direction:column;gap:4px}
-  .trow .score-v{font-size:15px;font-weight:800;color:var(--gold2);line-height:1}
-  .bar{position:relative;height:7px;width:100%;overflow:hidden}
-  .bar i{display:block;height:100%;min-width:6%}
-  .trow .win{text-align:center;font-size:12.5px;font-weight:700;white-space:nowrap}
-  .trow .win-good{color:var(--win)}
-  .trow .win-low{color:var(--lose)}
-  .trow .kda{text-align:center;font-size:12px;color:var(--text);white-space:nowrap}
-  .trow .rank{min-width:0;display:flex;flex-direction:column;gap:1px;text-align:left}
-  .trow .rank .r1{font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .trow .rank .r2{font-size:9px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .trow .hai{text-align:right;font-size:12.5px;font-weight:700;white-space:nowrap;color:var(--muted)}
-  .trow .hai.has{color:var(--gold2)}
-  /* ---------- footer ---------- */
-  .stack{display:flex;height:10px;width:100%;overflow:hidden;margin:0 0 10px;border-radius:2px}
-  .stack i{display:block;height:100%}
-  .foot{display:flex;justify-content:space-between;align-items:center;gap:14px;
-    padding-top:12px;margin-top:16px;font-size:10.5px;line-height:1.5}
-  .foot .l{min-width:0}
-  .foot .r{flex:0 0 auto;color:var(--gold2);white-space:nowrap;font-family:var(--font-num)}
-  .weight-line{display:flex;flex-wrap:wrap;gap:8px;margin-top:5px}
-  .weight-line span{display:inline-flex;align-items:center;gap:4px;font-family:var(--font-num);font-size:9.5px}
-  .weight-line i{width:8px;height:8px;display:inline-block;border-radius:1px}
-</style>
+<style>:root { {{ theme.vars_css|safe }} }</style>
+<style>{% include "rank/base.css" %}</style>
+<style>{% include "rank/themes.css" %}</style>
 </head>
-<body data-theme="{{ theme.key }}">
-<div class="board">
-
-  <header class="head">
+{% macro mascot(item, size='') %}
+<span class="mascot {{ size }}" data-mascot="{{ item.key }}" data-source="{{ item.source }}" title="{{ item.label }}">
+  <span class="mascot-vector"{% if item.img %} hidden{% endif %}>{{ item.svg|replace('{id}', size)|safe }}</span>
+  {% if item.img %}<img src="{{ item.img }}" alt="{{ item.label }}" width="60" height="60">{% endif %}
+</span>
+{% endmacro %}
+{% macro identity(p) %}
+<div class="line1"><span class="nick" title="{{ p.name }}">{{ p.name }}</span>{% if p.title %}<span class="chip title" title="{{ p.title }}">{{ p.title }}</span>{% endif %}</div>
+<div class="line2"><span class="gid" title="{{ p.game_name }}#{{ p.tag }}">{{ p.game_name }}#{{ p.tag }}</span>{% if p.games_badge %}<span class="games-badge">{{ p.games_badge }}</span>{% endif %}</div>
+{% endmacro %}
+{% macro avatar(p) %}
+<div class="ava"><img class="avatar" src="{{ p.avatar_url }}" alt=""></div>
+{% endmacro %}
+{% macro rank(p) %}
+<div class="rank"><span class="r1">{{ p.rank_main }}</span><span class="r2">{{ p.rank_sub }}</span></div>
+{% endmacro %}
+{% macro bar(p) %}
+<span class="bar" aria-hidden="true" style="--fill:{{ p.bar }}"><i></i></span>
+{% endmacro %}
+<body>
+<main class="board">
+  <header class="head{% if cover_url %} with-cover{% endif %}">
+    {% if cover_url %}<img class="cover-art" src="{{ cover_url }}" alt="" aria-hidden="true">{% endif %}
     <div class="head-left">
-      <h1>本群 LOL 战力榜</h1>
-      <span class="sub">TIER LIST / POWER RANKING</span>
-      <span class="meta">{{ group_name }} · 按综合战力排序 · 近 {{ max_games }} 局样本</span>
+      <div class="folio"><b>{{ theme.code }}</b><span>{{ theme.label }}</span></div>
+      <h1>本群 <em>LOL</em> 战力榜</h1>
+      <div class="sub">{{ theme.subtitle }}</div>
+      <div class="meta">{{ group_name }} · 按综合战力排序 · 近 {{ max_games }} 局样本</div>
     </div>
-    <div class="head-right">
-      <span class="reg">REGISTERED</span>
-      <span class="num">{{ total }}<small>人</small></span>
-      <span class="ts">{{ generated_text }}</span>
-    </div>
-    <span class="head-hr"></span>
+    {% if theme.key == 'ai_moe' %}
+    <div class="mascot-deck"><b>本群算力评测</b><div>{% for g in groups[:3] %}{{ mascot(g.mascot, 'small') }}{% endfor %}{% if guest.img %}{{ mascot(guest, 'small') }}{% endif %}</div></div>
+    {% endif %}
+    <div class="head-right"><span class="reg">REGISTERED</span><strong class="num">{{ total }}<small> 人</small></strong><time>{{ generated_text }}</time></div>
   </header>
+  <div class="head-seam" aria-hidden="true"><span></span><i></i><span></span></div>
 
   {% if podium %}
-  <section class="podium">
+  <section class="podium" aria-label="领奖台" data-count="{{ podium|length }}">
     {% for p in podium_order %}
-    <article class="podium-card {{ p.place_key }}" style="color:{{ p.tier_color }}">
-      <div class="top">
-        <span class="medal">{{ p.medal }}</span>
-        <span class="ava"><img class="avatar" src="{{ p.avatar_url }}" alt=""></span>
-        <div class="pn">
-          <span class="tier-badge">{{ p.tier_key }} · {{ p.tier_name }}</span>
-          <span class="nm">{{ p.name }}</span>
-          <span class="tg">{{ p.game_name }}#{{ p.tag }}{% if p.games_badge %} {{ p.games_badge }}{% endif %}</span>
-        </div>
+    <article class="podium-card {{ p.place_key }}" data-player="{{ p.player_key }}" data-place="{{ '%02d'|format(p.rank_no) }}" data-tier="{{ p.tier_key }}">
+      <div class="place-strip">
+        <span class="medal"><b>{{ '%02d'|format(p.rank_no) }}</b></span>
+        <span class="place-caption">{{ theme.places[p.rank_no - 1] if 1 <= p.rank_no <= 3 else 'PODIUM' }}</span>
+        <span class="tier-badge"><span>{{ p.tier_key }} · {{ p.tier_name }}</span></span>
       </div>
-      {% if p.title %}<span class="podium-title">{{ p.title }}</span>{% endif %}
-      <div class="score-row">
-        <span class="v">{{ p.score_text }}</span>
-        <span class="lb">POWER</span>
+      <div class="portrait">
+        {{ avatar(p) }}
+        {% if theme.key == 'ai_moe' and p.place_key == 'p1' %}<svg class="horns" viewBox="0 0 72 28" aria-hidden="true"><path fill="#10a37f" stroke="#181d31" stroke-width="2" d="M4 3q2 14 17 15l-2 8Q2 24 4 3Zm64 0q-2 14-17 15l2 8Q70 24 68 3Z"/><path fill="#f5c451" d="m4 3 7 11-6-2Zm64 0-7 11 6-2Z"/></svg>{% endif %}
+        <div class="who">{{ identity(p) }}</div>
       </div>
+      <div class="score-row"><strong class="score-v">{{ p.score_text }}</strong><span>{{ theme.power_label }}</span></div>
+      {{ bar(p) }}
       <div class="mini">
-        <div class="cell"><div class="k">胜率</div><div class="v {{ p.win_class }}">{{ p.winrate_text }}</div></div>
-        <div class="cell"><div class="k">KDA</div><div class="v">{{ p.kda }}</div></div>
-        <div class="cell"><div class="k">段位</div><div class="v">{{ p.rank_main }}</div></div>
-        <div class="cell"><div class="k">海斗</div><div class="v">{{ p.hai }}</div></div>
+        <div><span>胜率</span><strong class="win {{ p.win_class }}">{{ p.winrate_text }}</strong></div>
+        <div><span>KDA</span><strong>{{ p.kda }}</strong></div>
+        <div><span>段位</span>{{ rank(p) }}</div>
+        <div><span>海斗分</span><strong>{{ p.hai }}</strong></div>
       </div>
     </article>
     {% endfor %}
   </section>
   {% endif %}
 
-  {% if total > 3 %}
-  {% for group in groups %}
-    {% if group.note %}
-    <div class="tier-note"><b>S · 天马</b><span>全员已登顶领奖台（{{ group.count }}人）</span></div>
-    {% elif group.players %}
-    <section class="tier-group {{ group.key|lower }}">
-      <aside class="tier-anchor" data-wm="{{ group.key }}">
-        {% if theme.key == 'ai_moe' %}
-          {% if group.mascot.img %}
-          <img class="mascot" src="{{ group.mascot.img }}" alt="{{ group.mascot.label }}">
-          {% else %}
-          <span class="mascot-svg">{{ group.mascot.svg|safe }}</span>
-          {% endif %}
-        {% endif %}
-        <span class="letter">{{ group.key }}</span>
-        <span class="tname">{{ group.name }}</span>
-        <span class="count">{{ group.count }}人</span>
-        {% if group.hollow %}<span class="hollow">{{ group.hollow }}</span>{% endif %}
-        {% if theme.key == 'horseracing' %}<span class="stamp-seal">{{ {'S':'大热门','A':'次热门','B':'平手盘','C':'冷门马','D':'拉槽退赛'}[group.key] }}</span>{% endif %}
+  {% if total > 3 and has_tier_rows %}
+  <section class="standings" aria-label="梯队排名">
+    <div class="section-title"><div><span>02 / STANDINGS</span><h2>{{ theme.list_title }}</h2></div><b>04 — {{ '%02d'|format(total) }}</b></div>
+    {% for group in groups if group.note %}
+    <div class="tier-note" data-tier="{{ group.key }}">
+      {% if theme.key == 'ai_moe' %}{{ mascot(group.mascot, 'small') }}{% endif %}
+      <b>{{ group.key }} · {{ group.name }}</b><span>全员已登顶领奖台（{{ group.count }}人）</span>
+      {% if theme.key == 'ai_moe' %}<span class="sticker">{{ group.mascot.sticker }}</span>{% endif %}
+    </div>
+    {% endfor %}
+    <div class="table-heading"><span>梯队 / TIER</span><div class="thead grid-row"><span>#</span><span></span><span>群友 / 游戏 ID</span><span>战力分</span><span>胜率</span><span>KDA</span><span>段位</span><span>海斗分</span></div></div>
+    {% for group in groups if group.players %}
+    <section class="tier-group" data-tier="{{ group.key }}">
+      <aside class="tier-anchor" data-wm="TIER {{ group.key }}">
+        {% if theme.key == 'ai_moe' %}{{ mascot(group.mascot) }}{% endif %}
+        <b class="letter"><span>{{ group.key }}</span></b>
+        <span class="tname">{{ group.name }}</span><span class="count">{{ group.count }}人</span>
+        {% if theme.key == 'horseracing' %}<span class="stamp-seal">{{ {'S':'大熱門','A':'次熱門','B':'平手盤','C':'冷門馬','D':'拉槽退賽'}[group.key] }}</span>{% endif %}
         {% if theme.key == 'ai_moe' %}<span class="sticker">{{ group.mascot.sticker }}</span>{% endif %}
+        {% if group.key == 'D' and theme.warning %}<span class="warning">{{ theme.warning }}</span>{% endif %}
       </aside>
       <div class="tier-rows">
-        {% if loop.first %}
-        <div class="thead">
-          <span>#</span><span></span><span>群友 / 游戏 ID</span><span>战力</span>
-          <span style="text-align:center">胜率</span><span style="text-align:center">KDA</span>
-          <span>段位</span><span style="text-align:right">海斗</span>
-        </div>
-        {% endif %}
         {% for p in group.players %}
-        <div class="trow">
-          <div class="rank-num"><span>{{ p.rank_no }}</span></div>
-          <div class="ava"><img class="avatar" src="{{ p.avatar_url }}" alt=""></div>
-          <div class="who">
-            <div class="line1">
-              <span class="nick">{{ p.name }}</span>
-              {% if p.title %}<span class="chip title"><span>{{ p.title }}</span></span>{% endif %}
-            </div>
-            <div class="line2">
-              <span class="gid">{{ p.game_name }}#{{ p.tag }}</span>
-              {% if p.games_badge %}<span class="games-badge">{{ p.games_badge }}</span>{% endif %}
-            </div>
-          </div>
-          <div class="score-cell">
-            <span class="score-v">{{ p.score_text }}</span>
-            <span class="bar"><i style="width:{{ p.bar }}"></i></span>
-          </div>
+        <div class="trow grid-row" data-player="{{ p.player_key }}">
+          <div class="rank-num"><span>{{ '%02d'|format(p.rank_no) }}</span></div>
+          {{ avatar(p) }}
+          <div class="who">{{ identity(p) }}</div>
+          <div class="score-cell"><strong class="score-v">{{ p.score_text }}</strong>{{ bar(p) }}</div>
           <div class="win {{ p.win_class }}">{{ p.winrate_text }}</div>
           <div class="kda">{{ p.kda }}</div>
-          <div class="rank"><span class="r1">{{ p.rank_main }}</span><span class="r2">{{ p.rank_sub }}</span></div>
+          {{ rank(p) }}
           <div class="hai {{ 'has' if p.hai != '--' else '' }}">{{ p.hai }}</div>
         </div>
         {% endfor %}
       </div>
     </section>
-    {% endif %}
-  {% endfor %}
+    {% endfor %}
+  </section>
   {% endif %}
 
-  <footer>
-    <div class="stack">
-      {% for w in weights %}<i style="width:{{ (w.value / weights_total * 100)|round(2) }}%;background:var(--stack{{ loop.index }})"></i>{% endfor %}
-    </div>
-    <div class="foot">
-      <div class="l">
-        <div>{{ footer_formula }}</div>
-        <div class="weight-line">
-          {% for w in weights %}<span><i style="background:{{ w.color }}"></i>{{ w.name }} {{ w.value }}%</span>{% endfor %}
-        </div>
-      </div>
-      <div class="r">{{ footer_command }}</div>
-    </div>
+  <footer class="footer">
+    <div class="footer-top"><b>03 / SCORE FORMULA</b><span>{{ footer_command }}</span></div>
+    <div class="stack" aria-label="战力权重">{% for w in weights %}<i style="flex:{{ w.value }};background:var(--stack{{ loop.index }})"></i>{% endfor %}</div>
+    <div class="foot"><span>{{ footer_formula }}</span><span class="foot-code">{{ theme.code }} / LOL</span></div>
   </footer>
-</div>
-<script>
-  (function () {
-    var fallback = 'data:image/svg+xml;utf8,' + encodeURIComponent(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#1b2430"/><circle cx="50" cy="38" r="18" fill="#5c6b7a"/><path d="M18 92c4-20 16-30 32-30s28 10 32 30z" fill="#5c6b7a"/></svg>');
-    document.querySelectorAll('img.avatar').forEach(function (img) {
-      img.addEventListener('error', function () {
-        if (img.dataset.fallback) return;
-        img.dataset.fallback = '1';
-        img.src = fallback;
-      });
-      if (img.complete && img.naturalWidth === 0) { img.src = fallback; }
-    });
-  })();
-</script>
+</main>
+{% include "image_fallback.html" %}
 </body>
 </html>

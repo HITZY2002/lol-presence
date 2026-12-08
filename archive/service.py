@@ -53,7 +53,7 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import presentation, rank_themes, rank_view, render, stats
+from . import presentation, rank_view, render, stats
 from .hexdata_reader import HexdataReader, attach_hexdata
 
 logger = logging.getLogger("lol_presence.archive")
@@ -121,7 +121,9 @@ class ArchiveService:
         self.config: dict = dict(config) if isinstance(config, dict) else {}
 
         self.enabled = bool(_lookup(self.config, "enabled", default=False))
-        self.max_games = max(1, int(_lookup(self.config, "max_games", default=100) or 60))
+        self.max_games = max(
+            1, int(_lookup(self.config, "max_games", default=100) or 60)
+        )
         self.cache_seconds = int(
             _lookup(self.config, "cache_seconds", default=6 * 3600) or 0
         )
@@ -136,11 +138,12 @@ class ArchiveService:
             str(_lookup(self.config, "floor", "score.floor", default="") or "")
         )
         self.theme_name = str(
-            _lookup(self.config, "theme", "render.theme", default="ionia")
-            or "ionia"
+            _lookup(self.config, "theme", "render.theme", default="ionia") or "ionia"
         )
         self.viewport_width = int(
-            _lookup(self.config, "viewport_width", "render.viewport_width", default=1080)
+            _lookup(
+                self.config, "viewport_width", "render.viewport_width", default=1080
+            )
             or 1080
         )
         self.endpoint = str(
@@ -224,9 +227,7 @@ class ArchiveService:
 
             players = await self._collect()
             live = sum(1 for p in players if p.get("source") == "live")
-            logger.info(
-                "[archive] 战绩收集完成：%s 人，实时 %s 人", len(players), live
-            )
+            logger.info("[archive] 战绩收集完成：%s 人，实时 %s 人", len(players), live)
 
             # 一条实时战绩都没抓到：优先返回上一次抓到过实时数据的缓存，
             # 别让用户看到空战绩（源插件同款回退逻辑）。
@@ -236,7 +237,9 @@ class ArchiveService:
                 if p.get("source") == "live"
             ]
             if live == 0 and cached_live:
-                logger.warning("[archive] 实时战绩为 0，回退到旧缓存 %s 人", len(cached_live))
+                logger.warning(
+                    "[archive] 实时战绩为 0，回退到旧缓存 %s 人", len(cached_live)
+                )
                 for player in cached_live:
                     player["stale"] = True
                 self._players = cached_live
@@ -251,19 +254,23 @@ class ArchiveService:
             self._save_cache()
             return players
 
-    async def render_card(self, player: dict, group_name: str = "") -> str:
+    async def render_card(
+        self, player: dict, group_name: str = "", theme: str | None = None
+    ) -> str:
         """渲染单人战力卡，返回本地 PNG 路径。"""
         context = presentation.card_context(
             player,
             group_name,
             peers=self._players or [player],
             width=self.viewport_width,
-            theme_name=self.theme_name,
+            theme_name=theme or self.theme_name,
             champions=getattr(self.host, "champions", None),
+            max_games=self.max_games,
+            mascot_dir=self.mascot_dir,
         )
         html = render.render_html("lol_card.html", context)
         return await render.render_to_file(
-            self.endpoint, self.token, html, width=self.viewport_width
+            self.endpoint, self.token, html, width=context["width"], scale_level="ultra"
         )
 
     async def render_rank(
@@ -278,14 +285,13 @@ class ArchiveService:
         context = rank_view.build_rank_context(
             players,
             group_name,
-            width=self.viewport_width,
             theme_name=theme or self.theme_name,
             max_games=self.max_games,
             mascot_dir=self.mascot_dir,
         )
         html = render.render_html("lol_rank.html", context)
         return await render.render_to_file(
-            self.endpoint, self.token, html, width=self.viewport_width
+            self.endpoint, self.token, html, width=context["width"], scale_level="ultra"
         )
 
     def status(self) -> dict:

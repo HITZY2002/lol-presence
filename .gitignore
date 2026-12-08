@@ -27,3 +27,5 @@ hexdata-login-attempt.json
 *.zip
 hexdata-mailbox*.json
 hexdata-browser*/
+assets/ai_mascots/*.png
+/archive_previews/

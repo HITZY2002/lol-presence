@@ -36,7 +36,7 @@
 /lol 查分 @某人        查询群友绑定的游戏 ID
 /lol 查分 游戏名#标签  直接查询（游戏名可含空格，无需绑定/客户端）
 /lol榜               全群 LOL 战力分档排名（archive.enabled）
-/lol档案 @某人        单人战力档案卡（archive.enabled）
+/lol档案 [@某人/绑定名] [主题]  单人战力档案卡（archive.enabled）
 /lol状态             客户端 / 更新 / 数据源健康检查
 /lol 查分 登录         打开本机专用登录窗口（仅机器人管理员）
 /lol 绑定 游戏名#TAG   绑定 LOL 账号（PUUID 主键，改名不受影响）
@@ -144,7 +144,7 @@ WebUI → 插件 → LOL 上线提醒 → 配置：
 在插件配置里打开 `archive.enabled` 后，复用本插件已有的绑定、战绩与海斗卡数据，提供：
 
 - `/lol榜`：全群战力分档排名（天马 / 上等马 / 中等马 / 下等马 / 驮马），按组内百分位综合评分（海斗分、胜率、KDA、参团率加权）；
-- `/lol档案 [@某人]`：单人战力卡（主题皮肤、雷达图、英雄池、近期战绩、开黑搭子）；
+- `/lol档案 [@某人/绑定名] [主题]`：单人战力卡（实际样本、战力拆解、雷达图、英雄池、近期战绩、开黑搭子）；
 - `/lol榜 刷新`：管理员强制刷新数据。
 
 数据源与查询完全复用本插件：`host.players.all_bindings()` + `host.matches.get_history()` + `hexdata-cards/`，
@@ -213,11 +213,12 @@ SGP/RSO 的目标 IP 走隧道，其余流量（LLM、QQ、浏览器）保持原
 | `vct` | VCT 赛事转播 HUD |
 
 - 配置项：`archive.theme`（默认 `ionia`，`random` 每次随机）；
-- 临时切换：`/lol榜 ionia`、`/lol榜 ai_moe`…；
+- 临时切换：`/lol榜 ionia`、`/lol档案 ai_moe`、`/lol档案 @某人 vct`。省略目标查看自己，省略主题使用插件配置；
 - 布局契约：8 列固定 Grid（排名/头像/玩家信息/战力/胜率/KDA/段位/海斗），昵称和游戏 ID 强制单行省略，称号胶囊不折行，段位主副行不截断；
-- `ai_moe` 的 5 个看板娘素材放在 `assets/ai_mascots/`（见目录 README），缺素材时自动降级为定制内联 SVG，不出现裂图。
+- `ai_moe` 可从 `assets/ai_mascots/` 读取五档自备立绘和一张总榜客串图。仓库不包括私有立绘；未安装立绘时使用对应的内置 SVG 徽章。
+- 另外六套共用 `assets/rank_covers/` 中的生成插画。插画和 AI 娘角色随 HTML 内嵌；榜单和个人档案默认用 1080 px 逻辑宽度与 2×截图倍率。个人档案区分无明细、缓存回退和真实零值。
 
-> 预览图与 DOM 几何验收文件在插件数据目录 `archive_previews/`（`preview_*.png`、`validation.json`）。
+> 使用 `scripts/preview_rank_themes.py <cache.json> <输出目录> --browser <Chromium路径> --require-covers`，可对至少四人的私有缓存生成七张 `preview_*.png` 和一份 `validation.json`。请勿提交真实群友的缓存或预览图。
 
 ## 播报逻辑
 

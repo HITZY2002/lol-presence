@@ -51,7 +51,13 @@ def render_html(template_name: str, data: dict[str, Any]) -> str:
 
 
 async def render_image(
-    endpoint: str, token: str, html: str, *, width: int = 900, timeout_sec: int = 60
+    endpoint: str,
+    token: str,
+    html: str,
+    *,
+    width: int = 900,
+    timeout_sec: int = 60,
+    scale_level: str = "high",
 ) -> bytes:
     """调用 T2I 服务把 HTML 渲染成 PNG/JPEG 字节。"""
     if not endpoint:
@@ -69,7 +75,7 @@ async def render_image(
             "quality": 90,
             "viewport_width": width,
             "viewport_height": 900,
-            "device_scale_factor_level": "high",
+            "device_scale_factor_level": scale_level,
             "timeout": 45000,
         },
     }
@@ -105,10 +111,12 @@ def _save_temp_img(data: bytes) -> str:
 
 
 async def render_to_file(
-    endpoint: str, token: str, html: str, *, width: int = 900
+    endpoint: str, token: str, html: str, *, width: int = 900, scale_level: str = "high"
 ) -> str:
     """渲染并落盘，返回本地 PNG 路径。"""
-    data = await render_image(endpoint, token, html, width=width)
+    data = await render_image(
+        endpoint, token, html, width=width, scale_level=scale_level
+    )
     return await asyncio.get_running_loop().run_in_executor(None, _save_temp_img, data)
 
 
@@ -132,7 +140,10 @@ def ago_text(ts_ms: int | float | None) -> str:
 def hour_bars(hours: list[int]) -> list[dict]:
     peak = max(hours) if hours else 0
     return [
-        {"count": count, "pct": max(round(count / peak * 100), 2 if count else 0) if peak else 0}
+        {
+            "count": count,
+            "pct": max(round(count / peak * 100), 2 if count else 0) if peak else 0,
+        }
         for count in hours
     ]
 
@@ -164,4 +175,9 @@ HOUR_LABELS = [
     "",
 ]
 
-QUEUE_ICON = {"单双排": "单双", "灵活排位": "灵活", "海克斯大乱斗": "海斗", "极地大乱斗": "大乱斗"}
+QUEUE_ICON = {
+    "单双排": "单双",
+    "灵活排位": "灵活",
+    "海克斯大乱斗": "海斗",
+    "极地大乱斗": "大乱斗",
+}

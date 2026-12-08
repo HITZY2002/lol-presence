@@ -1,291 +1,156 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
+<!doctype html>
+<html lang="zh-CN" data-theme="{{ theme.key }}">
 <head>
 <meta charset="utf-8">
-<style>
-  :root {
-    --bg: #070b10; --panel: rgba(255,255,255,.035); --line: #263a4d; --line2: #22303e;
-    --gold: #d6b26a; --gold2: #f5d78e; --text: #f4efe2; --muted: #8ea3b8; --chip: #a8bccd;
-    --win: #7be0a2; --lose: #ff9c9c; --badge-bg: rgba(10,18,26,.6);
-    --board-bg: radial-gradient(900px 420px at 82% -8%, rgba(214,178,106,.16), transparent 60%),
-      radial-gradient(760px 460px at 0% 12%, rgba(64,132,190,.16), transparent 62%),
-      linear-gradient(165deg, #0e1822 0%, #0a1219 48%, #0c1620 100%);
-  }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { width: {{ width }}px; }
-  body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; background: var(--bg); padding: 26px; }
-  .board {
-    position: relative; overflow: hidden; background: var(--board-bg);
-    border: 1px solid var(--line); padding: 28px 32px 22px;
-    box-shadow: 0 18px 50px rgba(0,0,0,.35);
-  }
-  .board::before { content: ""; position: absolute; inset: 9px; border: 1px solid var(--line); opacity: .55; pointer-events: none; }
-  .corner { position: absolute; width: 26px; height: 26px; border-color: var(--gold); opacity: .7; z-index: 2; }
-  .corner.tl { left: 12px; top: 12px; border-left: 1px solid; border-top: 1px solid; }
-  .corner.tr { right: 12px; top: 12px; border-right: 1px solid; border-top: 1px solid; }
-  .corner.bl { left: 12px; bottom: 12px; border-left: 1px solid; border-bottom: 1px solid; }
-  .corner.br { right: 12px; bottom: 12px; border-right: 1px solid; border-bottom: 1px solid; }
-
-  .top { position: relative; display: flex; justify-content: space-between; align-items: center;
-    font-size: 11px; letter-spacing: .24em; color: var(--muted); }
-  .top .tag { border: 1px solid var(--line); padding: 4px 11px; color: var(--chip); }
-
-  .hero { position: relative; display: flex; align-items: center; gap: 20px; margin-top: 20px; }
-  .avatar-wrap { position: relative; flex: 0 0 auto; }
-  .avatar { width: 96px; height: 96px; display: block; border: 2px solid var(--gold);
-    box-shadow: 0 0 0 5px var(--bg); }
-  .tier-ribbon {
-    position: absolute; left: -8px; bottom: -10px; background: linear-gradient(135deg, var(--gold2), var(--gold));
-    color: #17110a; font-size: 11px; font-weight: 900; letter-spacing: .18em; padding: 3px 9px;
-  }
-  .hero-main { flex: 1; min-width: 0; }
-  .riot { font-size: 40px; font-weight: 900; color: var(--text); line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .riot small { font-size: 19px; color: var(--muted); font-weight: 500; margin-left: 6px; }
-  .qqline { margin-top: 7px; font-size: 12px; color: var(--muted); letter-spacing: .08em; display: flex; gap: 14px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 7px; }
-  .chip { border: 1px solid var(--line); color: var(--chip); font-size: 10.5px; padding: 3px 9px; letter-spacing: .06em; }
-  .chip.gold { border-color: var(--gold); color: var(--gold); background: var(--panel); }
-  .chip .n { color: var(--gold); margin-left: 5px; }
-
-  .badge { flex: 0 0 auto; width: 118px; text-align: center; padding: 10px 6px 9px;
-    border: 1px solid var(--gold); background: var(--badge-bg); }
-  .badge .medal { font-size: 11px; letter-spacing: .2em; color: var(--gold); }
-  .badge .letter { font-size: 34px; font-weight: 900; line-height: 1.05; color: var(--gold); }
-  .badge .name { font-size: 13px; color: var(--text); letter-spacing: .1em; margin-top: 2px; }
-  .badge .rank { font-size: 10px; color: var(--muted); margin-top: 3px; }
-
-  .power { margin-top: 22px; }
-  .power .head { display: flex; justify-content: space-between; align-items: flex-end; }
-  .power .head span:first-child { font-size: 11.5px; letter-spacing: .24em; color: var(--muted); }
-  .power .head .num { font-size: 42px; font-weight: 900; color: var(--gold2); line-height: 1; }
-  .track { height: 8px; margin-top: 8px; background: var(--line2); }
-  .track i { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), var(--gold2)); }
-  .dims { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
-  .dim .dtop { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); margin-bottom: 5px; }
-  .dim .dv { color: var(--text); font-weight: 700; }
-  .dbar { display: block; height: 5px; background: var(--line2); }
-  .dbar i { display: block; height: 100%; background: var(--gold); opacity: .75; }
-  .dim.miss .dbar i { background: var(--muted); opacity: .5; }
-  .parts { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; font-size: 10px; color: var(--muted); letter-spacing: .06em; }
-  .parts b { color: var(--text); }
-
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 20px; }
-  .stat { background: var(--panel); border: 1px solid var(--line); padding: 12px 14px 11px; }
-  .stat .k { font-size: 10.5px; letter-spacing: .16em; color: var(--muted); }
-  .stat .v { font-size: 26px; font-weight: 800; color: var(--text); margin-top: 4px; }
-  .stat .v small { font-size: 12px; color: var(--muted); font-weight: 400; margin-left: 2px; }
-
-  h2 { display: flex; align-items: center; gap: 10px; margin: 24px 0 11px;
-    font-size: 13px; letter-spacing: .26em; color: var(--gold); font-weight: 700; }
-  h2 .en { font-size: 9.5px; letter-spacing: .3em; color: var(--muted); }
-  h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--gold), transparent); opacity: .5; }
-
-  .form { display: grid; grid-template-columns: repeat(10, 1fr); gap: 7px; }
-  .dot { text-align: center; padding: 7px 0 6px; border: 1px solid var(--line2); background: var(--panel); }
-  .dot.win { border-color: var(--win); }
-  .dot.lose { border-color: var(--lose); }
-  .dot .r { font-size: 12px; font-weight: 800; }
-  .dot.win .r { color: var(--win); }
-  .dot.lose .r { color: var(--lose); }
-  .dot .q { font-size: 9px; color: var(--muted); margin-top: 3px; }
-
-  .pool { display: grid; grid-template-columns: repeat(6, 1fr); gap: 9px; }
-  .champ { text-align: center; }
-  .champ img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block;
-    border: 1px solid var(--gold); background: var(--panel); }
-  .champ .cn { font-size: 10.5px; color: var(--text); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .champ .cw { font-size: 9.5px; color: var(--muted); }
-
-  .hex { display: flex; gap: 12px; }
-  .hex .big { width: 190px; flex: 0 0 190px; display: flex; flex-direction: column; justify-content: center; background: var(--panel);
-    border: 1px solid var(--gold); padding: 16px 16px 14px; }
-  .hex .big .k { font-size: 10.5px; letter-spacing: .2em; color: var(--muted); }
-  .hex .big .v { font-size: 46px; font-weight: 900; color: var(--gold2); line-height: 1.05; margin-top: 6px; }
-  .hex .big .s { font-size: 11px; color: var(--muted); margin-top: 4px; }
-  .hex .grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .hex .cell { background: var(--panel); border: 1px solid var(--line2); padding: 9px 11px; }
-  .hex .cell .k { font-size: 9.5px; letter-spacing: .14em; color: var(--muted); }
-  .hex .cell .v { font-size: 19px; font-weight: 800; color: var(--text); margin-top: 3px; }
-
-  .radar-wrap { display: flex; gap: 22px; align-items: center; }
-  .radar-wrap svg { flex: 0 0 auto; }
-  .radar-list { flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  .rl { display: flex; justify-content: space-between; align-items: baseline;
-    border: 1px solid var(--line2); background: var(--panel); padding: 8px 11px; font-size: 11.5px; color: var(--muted); }
-  .rl b { color: var(--text); font-size: 13px; }
-  .rl-note { grid-column: 1 / -1; font-size: 10px; color: var(--muted); opacity: .85; }
-  .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-  .mates .mate { display: flex; justify-content: space-between; align-items: center;
-    padding: 8px 0; border-bottom: 1px dashed var(--line2); font-size: 12px; color: var(--text); }
-  .mates .mate b { font-weight: 600; color: var(--muted); font-size: 11px; }
-  .bars { display: flex; align-items: flex-end; gap: 2px; height: 54px; }
-  .bars i { flex: 1; background: var(--gold); opacity: .65; display: block; min-height: 2px; }
-  .hourline { display: flex; justify-content: space-between; font-size: 9px; color: var(--muted); margin-top: 4px; }
-  .note { font-size: 11.5px; color: var(--muted); }
-
-  .footer { margin-top: 22px; padding-top: 11px; border-top: 1px solid var(--line);
-    display: flex; justify-content: space-between; font-size: 10px; letter-spacing: .1em; color: var(--muted); }
-</style>
-{% if theme_css %}<style>:root{ {{ theme_css }} }</style>{% endif %}
+<title>LOL 个人战力档案</title>
+<style>:root { {{ theme.vars_css|safe }} --width: {{ width }}px; }</style>
+<style>{% include "card.css" %}</style>
 </head>
+{% macro heading(title, code) %}
+<h2><span>{{ title }}</span><small>{{ code }}</small></h2>
+{% endmacro %}
 <body>
-<div class="board">
-  <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
-  <div class="top">
-    <span class="tag">{{ group_name }}</span>
-    <span>LOL ARCHIVE · #{{ "%02d"|format(player.rank_no) }} / {{ player.rank_total }}{% if theme %} · {{ theme.label }}{% endif %}</span>
+<main class="dossier">
+  <header class="banner{% if cover_url %} with-cover{% endif %}">
+    {% if cover_url %}<img class="cover-art" src="{{ cover_url }}" alt="" aria-hidden="true">{% endif %}
+    <div class="hero">
+      <div class="folio"><b>{{ theme.code }}</b><span>{{ theme.label }}</span></div>
+      <div class="issue">个人战力档案 <span>PLAYER DOSSIER</span></div>
+      <div class="identity">
+        <span class="portrait" aria-hidden="true">
+          <b>{{ (qq_name or player.game_name or '召唤师')[0] }}</b>
+          {% if avatar_url %}<img src="{{ avatar_url }}" alt="" data-optional-image>{% endif %}
+        </span>
+        <div>
+          <h1>{{ player.game_name or qq_name or '召唤师' }}{% if player.tag %}<small>#{{ player.tag }}</small>{% endif %}</h1>
+          <p>{{ group_name }}{% if qq_name and qq_name != player.game_name %} · {{ qq_name }}{% endif %}{% if presence_text %} · {{ presence_text }}{% endif %}</p>
+        </div>
+      </div>
+      {% if player.titles %}
+      <div class="chips">{% for title in player.titles %}<span>{{ title }}</span>{% endfor %}</div>
+      {% endif %}
+    </div>
+    {% if mascot %}
+    <aside class="mascot" data-mascot="{{ mascot.key }}" data-source="{{ mascot.source }}" aria-label="{{ mascot.label }}">
+      <span class="mascot-vector"{% if mascot.img %} hidden{% endif %}>{{ mascot.svg|replace('{id}', 'card')|safe }}</span>
+      {% if mascot.img %}<img src="{{ mascot.img }}" alt="">{% endif %}
+      <span class="mascot-label">{{ mascot.label }}</span>
+    </aside>
+    {% endif %}
+    <aside class="power" data-tier="{{ tier.key }}">
+      {% set score = player.get('score') %}
+      <span>综合战力 <small>/ 100</small></span>
+      <strong>{{ score if score is not none else "—" }}</strong>
+      <i class="track"><b style="width:{{ score|float }}%"></b></i>
+      <span class="tier">{{ tier.key }} · {{ tier.name }}</span>
+      <small>{% if player.rank_no and player.rank_total %}榜内第 {{ player.rank_no }} 名 / {{ player.rank_total }} 人{% else %}暂无榜内名次{% endif %}</small>
+    </aside>
+  </header>
+  <div class="scope">
+    <b>{{ source_label }}</b>
+    <span>实际 {{ player.games or 0 }} 局 · 取样上限 {{ sample_limit }} 局</span>
+    {% if player.stale %}<strong>实时战绩暂不可用 · 上次缓存</strong>{% endif %}
   </div>
 
-  <div class="hero">
-    <div class="avatar-wrap">
-      {% if avatar_url %}<img class="avatar" src="{{ avatar_url }}" alt="">{% endif %}
-      <div class="tier-ribbon">{{ tier.key }} · {{ tier.name }}</div>
-    </div>
-    <div class="hero-main">
-      <div class="riot">{{ player.game_name }}<small>#{{ player.tag }}</small></div>
-      <div class="qqline">
-        <span>群友 {{ qq_name }}</span>
-        <span>QQ {{ player.qq }}</span>
-        {% if player.presence.state %}<span>{{ presence_text }}</span>{% endif %}
+  <section class="stats" aria-label="关键数据">
+    <div class="metric"><span>胜率</span><strong>{{ (player.winrate ~ '%') if has_games else "—" }}</strong>
+      <small>{% if has_games %}{{ player.wins }} 胜 / {{ player.losses }} 负{% else %}无对局明细{% endif %}</small></div>
+    <div class="metric"><span>场均 KDA</span><strong>{{ player.kda if has_games else "—" }}</strong>
+      <small>{% if has_games %}{{ player.kills }} / {{ player.deaths }} / {{ player.assists }}{% else %}无对局明细{% endif %}</small></div>
+    <div class="metric rank"><span>段位{% if player.rank_fallback %} · 海斗折合{% endif %}</span><strong>{{ rank.main }}</strong>
+      <small>{{ rank.sub if rank.sub != '--' else '—' }}</small></div>
+    {% set hex_score = (player.hexdata or {}).get('score') %}
+    <div class="metric"><span>海斗隐藏分</span><strong>{{ hex_score if hex_score is not none and hex_score != '' else "—" }}</strong>
+      <small>{{ '海斗查分卡' if player.hexdata else '暂无查分卡' }}</small></div>
+  </section>
+  {% if player.queues %}<div class="queues" aria-label="对局模式">{% for queue, count in player.queues %}<span>{{ queue }} <b>{{ count }}</b></span>{% endfor %}</div>{% endif %}
+
+  <div class="analysis-grid">
+    <section class="panel breakdown">
+      {{ heading('战力拆解', '01 / POWER') }}
+      <div class="dim-list">
+        {% for d in player.dims %}
+        <div class="dim{% if d.missing %} missing{% endif %}">
+          <div><b>{{ d.k }}</b><small>权重 {{ (d.w * 100)|round|int if d.w is defined else "—" }}{% if d.w is defined %}%{% endif %}</small>
+            <span>{{ '缺数据 · 按 50' if d.missing else (d.pct|int ~ ' / 100') }}</span></div>
+          <i class="track"><b style="width:{{ d.pct|float }}%"></b></i>
+        </div>
+        {% else %}<p class="empty">暂无战力拆解</p>{% endfor %}
       </div>
-      <div class="chips" style="margin-top:9px">
-        {% for title in player.titles %}<span class="chip gold">{{ title }}</span>{% endfor %}
-        {% for queue, count in player.queues %}<span class="chip">{{ queue }}<span class="n">×{{ count }}</span></span>{% endfor %}
+      <p class="note">数据完整度 {{ player.data_coverage or 0 }}/{{ player.data_total or 4 }} · 维度分为群内百分位</p>
+    </section>
+    <section class="panel radar">
+      {{ heading('能力雷达', '02 / RADAR') }}
+      <div class="radar-body">
+        <svg viewBox="0 0 {{ radar.size }} {{ radar.size }}" aria-hidden="true">
+          {% for ring in radar.rings %}<polygon points="{{ ring }}" class="ring"/>{% endfor %}
+          {% for a in radar.axes %}
+          <line x1="{{ radar.cx }}" y1="{{ radar.cy }}" x2="{{ a.px }}" y2="{{ a.py }}" class="ring"/>
+          <text x="{{ a.tx }}" y="{{ a.ty }}" text-anchor="{{ a.anchor }}" dominant-baseline="middle">{{ a.label }}</text>
+          {% endfor %}
+          {% if radar.avg_poly %}<polygon points="{{ radar.avg_poly }}" class="peer-poly"/>{% endif %}
+          {% if radar.poly %}<polygon points="{{ radar.poly }}" class="player-poly"/>{% endif %}
+        </svg>
+        <dl>{% for d in radar.dims %}<div><dt>{{ d.label }}</dt><dd>{{ d.value }}</dd></div>{% endfor %}</dl>
       </div>
-    </div>
-    <div class="badge">
-      <div class="medal">RANK</div>
-      <div class="letter">{{ tier.key }}</div>
-      <div class="name">{{ tier.name }}</div>
-      <div class="rank">第 {{ player.rank_no }} 名 / {{ player.rank_total }}</div>
-    </div>
+      <p class="note">不含海斗隐藏分 · 缺项不计入均值{% if radar.avg_poly %} · 虚线为其他群友均值{% endif %}</p>
+    </section>
   </div>
 
-  <div class="power">
-    <div class="head"><span>综合战力</span><span class="num">{{ player.score }}</span></div>
-    <div class="track"><i style="width: {{ player.score }}%"></i></div>
-    <div class="dims">
-      {% for d in player.dims %}
-      <div class="dim{% if d.missing %} miss{% endif %}">
-        <div class="dtop"><span class="dk">{{ d.k }}</span><span class="dv">{{ d.pct|int }}</span></div>
-        <span class="dbar"><i style="width: {{ d.pct }}%"></i></span>
-      </div>
+  <section class="panel">
+    {{ heading(('近 ' ~ recent|length ~ ' 局战绩') if recent else '近期战绩', '03 / MATCH LOG') }}
+    {% if recent %}<div class="matches" aria-label="从新到旧">
+      {% for m in recent %}
+      <article class="match {{ 'win' if m.win else 'lose' }}">
+        <b>{{ '胜' if m.win else '负' }}</b>
+        <div><strong>{{ m.name }}</strong><small>{{ m.queue or '未知模式' }}</small></div>
+        <span>{{ m.kda }}</span>
+      </article>
       {% endfor %}
-    </div>
-    <div class="parts">
-      <span>数据完整度 <b>{{ player.data_coverage }}/{{ player.data_total }}</b></span>
-      <span>口径 {{ player.source }}{% if player.source == "index" %}（仅历史索引）{% endif %}</span>
-      <span>组内 <b>{{ player.rank_total }}</b> 人</span><span>本榜按近 60 局与海斗卡评估</span>
-    </div>
-  </div>
+    </div>{% else %}<p class="empty">暂无可展示的对局明细</p>{% endif %}
+  </section>
 
-  <div class="stats">
-    <div class="stat"><div class="k">近期场次</div><div class="v">{{ player.games }}<small>局</small></div></div>
-    <div class="stat"><div class="k">胜率</div><div class="v">{{ player.winrate }}<small>%</small></div></div>
-    <div class="stat"><div class="k">场均 KDA</div><div class="v">{{ player.kda }}</div></div>
-    <div class="stat"><div class="k">段位{% if player.rank_fallback %} · 海斗折合{% endif %}</div><div class="v" style="font-size:15px">{{ player.rank_text or "未定级" }}</div></div>
-  </div>
-
-  {% if player.recent %}
-  <h2>近期战绩 <span class="en">LAST {{ player.recent|length }}</span></h2>
-  <div class="form">
-    {% for m in player.recent %}
-    <div class="dot {{ 'win' if m.win else 'lose' }}">
-      <div class="r">{{ "胜" if m.win else "负" }}</div>
-      <div class="q">{{ m.kda }}</div>
-    </div>
-    {% endfor %}
-  </div>
-  {% endif %}
-
-  <h2>英雄池 <span class="en">CHAMPION POOL</span></h2>
-  {% if pool %}
-  <div class="pool">
-    {% for c in pool %}
-    <div class="champ">
-      <img src="{{ c.icon }}" alt="" onerror="this.style.visibility='hidden'">
-      <div class="cn">{{ c.name }}</div>
-      <div class="cw">{{ c.games }} 局 · {{ c.winrate }}%</div>
-    </div>
-    {% endfor %}
-  </div>
-  {% else %}
-  <div class="chips"><span class="chip">暂无英雄数据</span></div>
-  {% endif %}
-  {% if champions[6:] %}
-  <div class="chips" style="margin-top:9px">
-    {% for name, count in champions[6:] %}<span class="chip">{{ name }}<span class="n">×{{ count }}</span></span>{% endfor %}
-  </div>
-  {% endif %}
+  <section class="panel">
+    {{ heading('常用英雄', '04 / CHAMPION POOL') }}
+    {% if pool %}<div class="pool">
+      {% for c in pool %}
+      <article class="champ">
+        <span class="champ-icon" aria-hidden="true"><b>{{ c.name[0] }}</b><img src="{{ c.icon }}" alt="" data-optional-image></span>
+        <div><strong>{{ c.name }}</strong><small>{{ c.games }} 局 · {{ c.winrate }}%</small></div>
+      </article>
+      {% endfor %}
+    </div>{% else %}<p class="empty">暂无英雄数据</p>{% endif %}
+  </section>
 
   {% if player.hexdata %}
-  <h2>海斗查分 <span class="en">HEXDATA</span></h2>
-  <div class="hex">
-    <div class="big">
-      <div class="k">海斗隐藏分</div>
-      <div class="v">{{ player.hexdata.score or "—" }}</div>
-      <div class="s">{{ player.hexdata.rank_text or "" }}</div>
+  <section class="panel">
+    {{ heading('海斗查分卡', '05 / HEXDATA') }}
+    <div class="hex">
+      {% for key, label in [('recent_score','局内评分'), ('record','近 30 局'), ('kda','场均 KDA'), ('winrate','胜率'), ('damage','伤害占比'), ('kp','参团率'), ('tank','承伤占比'), ('gold','经济占比'), ('conversion','伤害转化'), ('streak','连胜')] %}
+      {% set value = player.hexdata.get(key) %}
+      <div><small>{{ label }}</small><b>{{ value if value is not none and value != '' else "—" }}</b></div>
+      {% endfor %}
     </div>
-    <div class="grid">
-      <div class="cell"><div class="k">局内评分</div><div class="v">{{ player.hexdata.recent_score or "—" }}</div></div>
-      <div class="cell"><div class="k">近30局</div><div class="v">{{ player.hexdata.record or "—" }}</div></div>
-      <div class="cell"><div class="k">场均KDA</div><div class="v">{{ player.hexdata.kda or "—" }}</div></div>
-      <div class="cell"><div class="k">胜率</div><div class="v">{{ player.hexdata.winrate or "—" }}</div></div>
-      <div class="cell"><div class="k">伤害占比</div><div class="v">{{ player.hexdata.damage or "—" }}</div></div>
-      <div class="cell"><div class="k">参团率</div><div class="v">{{ player.hexdata.kp or "—" }}</div></div>
-      <div class="cell"><div class="k">承伤占比</div><div class="v">{{ player.hexdata.tank or "—" }}</div></div>
-      <div class="cell"><div class="k">经济占比</div><div class="v">{{ player.hexdata.gold or "—" }}</div></div>
-      <div class="cell"><div class="k">伤害转化</div><div class="v">{{ player.hexdata.conversion or "—" }}</div></div>
-      <div class="cell"><div class="k">连胜</div><div class="v">{{ player.hexdata.streak or "—" }}</div></div>
-    </div>
-  </div>
+  </section>
   {% endif %}
 
-  <h2>能力雷达 <span class="en">RADAR</span></h2>
-  <div class="radar-wrap">
-    <svg width="{{ radar.size }}" height="{{ radar.size }}" viewBox="0 0 {{ radar.size }} {{ radar.size }}">
-      {% for ring in radar.rings %}<polygon points="{{ ring }}" fill="none" stroke="var(--line)" stroke-width="1"/>{% endfor %}
-      {% for a in radar.axes %}
-      <line x1="{{ radar.cx }}" y1="{{ radar.cy }}" x2="{{ a.px }}" y2="{{ a.py }}" stroke="var(--line)" stroke-width="1"/>
-      <text x="{{ a.tx }}" y="{{ a.ty }}" text-anchor="{{ a.anchor }}" dominant-baseline="middle" fill="var(--muted)" font-size="10.5">{{ a.label }}</text>
-      {% endfor %}
-      <polygon points="{{ radar.avg_poly }}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 4" stroke-opacity=".8"/>
-      <polygon points="{{ radar.poly }}" fill="var(--gold)" fill-opacity=".18" stroke="var(--gold)" stroke-width="2"/>
-    </svg>
-    <div class="radar-list">
-      {% for d in radar.dims %}
-      <div class="rl"><span>{{ d.label }}</span><b>{{ d.value }}</b></div>
-      {% endfor %}
-      <div class="rl-note">雷达只用对局与查分卡数值，不含海斗隐藏分；虚线 = 群内平均</div>
-    </div>
+  <div class="extras">
+    <section class="panel">
+      {{ heading('开黑搭子', '06 / DUO') }}
+      {% for mate in player.teammates %}<div class="mate"><span>{{ mate.name }}</span><b>同局 {{ mate.count }} 次</b></div>
+      {% else %}<p class="empty">暂无同局记录</p>{% endfor %}
+    </section>
+    <section class="panel">
+      {{ heading('活跃时段', '07 / ACTIVITY') }}
+      {% if hours|selectattr('count')|list %}
+      <div class="bars" aria-label="00:00 至 23:00 的对局数">{% for b in hours %}<i><b style="height:{{ b.pct }}%"></b></i>{% endfor %}</div>
+      <div class="hourline"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div>
+      <p class="note">样本最早 {{ first_play }} · 最近 {{ last_play }}</p>
+      {% else %}<p class="empty">暂无可展示的时段记录</p>{% endif %}
+    </section>
   </div>
-
-  <div class="duo">
-    <div>
-      <h2>开黑搭子 <span class="en">DUO</span></h2>
-      <div class="mates">
-        {% for mate in player.teammates %}
-        <div class="mate"><span>{{ mate.name }}</span><b>同局 {{ mate.count }} 次</b></div>
-        {% endfor %}
-        {% if not player.teammates %}<div class="note">还没有同局记录</div>{% endif %}
-      </div>
-    </div>
-    <div>
-      <h2>活跃时段 <span class="en">ACTIVE</span></h2>
-      <div class="bars">
-        {% for b in hours %}<i style="height: {{ b.pct }}%"></i>{% endfor %}
-      </div>
-      <div class="hourline"><span>0</span><span>6</span><span>12</span><span>18</span><span>23</span></div>
-      <div class="parts" style="margin-top:8px">
-        <span>首次记录 {{ first_play }}</span><span>最近 {{ last_play }}</span>
-      </div>
-    </div>
-  </div>
-
-  <div class="footer">
-    <span>数据：LOL 战绩 + 段位 + 海斗查分卡{% if not player.hexdata %}（未读到查分卡）{% endif %}{% if player.stale %} · 官网战绩暂时连不上，显示上次缓存{% endif %}</span>
-    <span>{{ generated_text }}</span>
-  </div>
-</div>
+  <footer><span>LOL 战绩 · 段位 · 海斗查分卡</span><span>{{ generated_text }}</span></footer>
+</main>
+{% include "image_fallback.html" %}
 </body>
 </html>

@@ -1,0 +1,27 @@
+<script>
+(() => {
+  const fallback = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#26323e"/><path d="M32 6 55 19v26L32 58 9 45V19Z" fill="#344654" stroke="#87969d"/><circle cx="32" cy="26" r="8" fill="#afb9ba"/><path d="M17 45c2-15 28-15 30 0z" fill="#afb9ba"/></svg>');
+  for (const img of [...document.images]) {
+    const recover = () => {
+      if (img.matches('.cover-art')) {
+        img.parentElement.classList.remove('with-cover');
+        img.remove();
+      } else if (img.closest('.mascot')) {
+        const parent = img.closest('.mascot');
+        parent.dataset.source = 'svg';
+        if (parent.dataset.mascot === 'X') parent.remove();
+        else parent.querySelector('.mascot-vector').hidden = false;
+        img.remove();
+      } else if (img.hasAttribute('data-optional-image')) {
+        img.remove();
+      } else if (!img.dataset.fallback) {
+        img.dataset.fallback = '1';
+        img.src = fallback;
+      }
+    };
+    img.addEventListener('error', recover, {once:true});
+    if (img.complete && !img.naturalWidth) recover();
+    else if (!img.complete) setTimeout(() => { if (!img.naturalWidth) recover(); }, 2200);
+  }
+})();
+</script>

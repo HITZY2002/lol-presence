@@ -11,8 +11,9 @@ import logging
 import math
 import random
 import time
+from pathlib import Path
 
-from . import render, stats, themes
+from . import rank_themes, rank_view, render, stats, themes
 
 logger = logging.getLogger("lol_presence.archive")
 
@@ -58,12 +59,26 @@ def pick_theme(theme_name: str = "hextech") -> dict:
 def radar_dims(player: dict) -> list[tuple[str, float | None, str, float]]:
     """六维原始值与归一化分（不含海斗隐藏分）。"""
     hexdata = player.get("hexdata") or {}
+    has_games = bool(player.get("games")) and player.get("source") not in (
+        "index",
+        "none",
+    )
     dims = [
-        ("胜率", player.get("winrate") or 0, "%", player.get("winrate") or 0),
-        ("KDA", player.get("kda") or 0, "", min(100, (player.get("kda") or 0) / 6 * 100)),
         (
-            "参团",
-            player.get("assists") or 0,
+            "胜率",
+            player.get("winrate") if has_games else None,
+            "%",
+            player.get("winrate") or 0,
+        ),
+        (
+            "KDA",
+            player.get("kda") if has_games else None,
+            "",
+            min(100, (player.get("kda") or 0) / 6 * 100),
+        ),
+        (
+            "场均助攻",
+            player.get("assists") if has_games else None,
             "",
             min(100, (player.get("assists") or 0) / 45 * 100),
         ),
@@ -75,7 +90,9 @@ def radar_dims(player: dict) -> list[tuple[str, float | None, str, float]]:
     for label, raw, unit, pct in dims:
         if label in ("伤害", "承伤", "经济"):
             pct = min(100, (raw or 0) / 40 * 100)
-        out.append((label, raw, unit, pct))
+        out.append(
+            (label, raw, unit, max(0.0, min(100.0, pct)) if raw is not None else 0.0)
+        )
     return out
 
 
@@ -86,10 +103,10 @@ def radar(player: dict, peers: list[dict] | None = None) -> dict:
     others = [radar_dims(p) for p in peers if p.get("qq") != player.get("qq")]
     avg_pcts = []
     for i in range(len(dims)):
-        values = [d[i][3] for d in others if d[i][3] is not None]
-        avg_pcts.append(sum(values) / len(values) if values else 0.0)
+        values = [d[i][3] for d in others if d[i][1] is not None]
+        avg_pcts.append(sum(values) / len(values) if values else None)
 
-    size, cx, cy, radius = 300, 150, 150, 104
+    size, cx, cy, radius = 300, 150, 150, 88
     axes, points, avg_points, ring_polys, table = [], [], [], [], []
     for i, (label, raw, unit, pct) in enumerate(dims):
         angle = math.radians(-90 + i * 60)
@@ -99,21 +116,25 @@ def radar(player: dict, peers: list[dict] | None = None) -> dict:
             f"{cy + radius * (pct or 0) / 100 * sin_a:.1f}"
         )
         avg_points.append(
-            f"{cx + radius * avg_pcts[i] / 100 * cos_a:.1f},"
-            f"{cy + radius * avg_pcts[i] / 100 * sin_a:.1f}"
+            f"{cx + radius * (avg_pcts[i] or 0) / 100 * cos_a:.1f},"
+            f"{cy + radius * (avg_pcts[i] or 0) / 100 * sin_a:.1f}"
         )
         axes.append(
             {
-                "label": label,
+                "label": "助攻" if label == "场均助攻" else label,
                 "px": round(cx + radius * cos_a, 1),
                 "py": round(cy + radius * sin_a, 1),
                 "tx": round(cx + (radius + 22) * cos_a, 1),
                 "ty": round(cy + (radius + 20) * sin_a, 1),
-                "anchor": "start" if cos_a > 0.3 else ("end" if cos_a < -0.3 else "middle"),
+                "anchor": "start"
+                if cos_a > 0.3
+                else ("end" if cos_a < -0.3 else "middle"),
             }
         )
         value_text = (
-            "—" if raw is None else (f"{raw:.2f}" if label == "KDA" else f"{raw:.1f}{unit}")
+            "—"
+            if raw is None
+            else (f"{raw:.2f}" if label == "KDA" else f"{raw:.1f}{unit}")
         )
         table.append({"label": label, "value": value_text})
     for ratio in (0.33, 0.66, 1.0):
@@ -131,8 +152,10 @@ def radar(player: dict, peers: list[dict] | None = None) -> dict:
         "cy": cy,
         "rings": ring_polys,
         "axes": axes,
-        "poly": " ".join(points),
-        "avg_poly": " ".join(avg_points),
+        "poly": " ".join(points) if any(d[1] is not None for d in dims) else "",
+        "avg_poly": " ".join(avg_points)
+        if any(p is not None for p in avg_pcts)
+        else "",
         "dims": table,
     }
 
@@ -148,14 +171,12 @@ def card_context(
     *,
     peers: list[dict] | None = None,
     width: int = 900,
-    theme_name: str = "hextech",
+    theme_name: str = "ionia",
     champions=None,
+    max_games: int = 100,
+    mascot_dir: str | Path | None = None,
 ) -> dict:
     """``templates/lol_card.html`` 的模板上下文。"""
-    champion_rows = [
-        (champion_name(cid, champions), count)
-        for cid, count in (player.get("champions") or [])
-    ]
     pool = []
     for item in player.get("champion_pool") or []:
         cid = int(item.get("champion_id") or 0)
@@ -163,7 +184,6 @@ def card_context(
             {
                 "name": champion_name(cid, champions),
                 "icon": f"https://cdn.communitydragon.org/latest/champion/{cid}/square",
-                "splash": f"https://cdn.communitydragon.org/latest/champion/{cid}/splash",
                 "games": item.get("games", 0),
                 "winrate": item.get("winrate", 0),
             }
@@ -173,25 +193,49 @@ def card_context(
     presence_text = PRESENCE_TEXT.get(presence.get("state", ""), "")
     if presence.get("champion_id"):
         presence_text += f" · {champion_name(int(presence['champion_id']), champions)}"
-    theme = pick_theme(theme_name)
+    theme = rank_themes.get_theme(theme_name)
+    tier = player.get("tier") or stats.TIERS[-1]
+    tier_key = tier.get("key", "D")
+    mascot = None
+    if theme["key"] == "ai_moe":
+        if tier_key not in rank_view.MASCOT_FILES or tier_key == "X":
+            tier_key = "D"
+        mascot = rank_view.load_mascot(
+            tier_key,
+            Path(mascot_dir) if mascot_dir is not None else rank_view.DEFAULT_MASCOTS,
+        )
+    recent = [
+        {**match, "name": champion_name(match.get("champion_id") or 0, champions)}
+        for match in (player.get("recent") or [])[:10]
+    ]
+    qq = str(player.get("qq") or "")
+    qq_name = str(player.get("qq_name") or "").strip()
+    source = player.get("source")
     return {
-        "width": width,
+        "width": max(640, width),
         "theme": theme,
-        "theme_css": themes.css_vars(theme),
+        "cover_url": rank_view.load_cover(theme["key"]),
+        "mascot": mascot,
         "radar": radar(player, peers),
-        "group_name": group_name,
+        "group_name": group_name or "本群",
         "player": player,
-        "tier": player.get("tier") or stats.TIERS[-1],
-        "avatar_url": _avatar_url(player["qq"], 640),
-        "qq_name": player.get("qq_name") or player["qq"],
-        "champions": champion_rows,
+        "tier": tier,
+        "avatar_url": _avatar_url(qq, 100),
+        "qq_name": qq_name if qq_name != qq else "",
+        "rank": rank_view.clean_rank(player),
+        "sample_limit": max_games,
+        "has_games": bool(player.get("games")) and source not in ("index", "none"),
+        "source_label": {
+            "live": "对局明细",
+            "index": "仅历史索引",
+            "none": "暂无战绩",
+        }.get(source, "战绩样本"),
         "pool": pool,
-        "hero_splash": pool[0]["icon"] if pool else "",
+        "recent": recent,
         "hours": hours,
-        "hour_labels": render.HOUR_LABELS,
         "presence_text": presence_text.strip(" ·"),
         "first_play": render.fmt_ts(player.get("first_ts")),
-        "last_play": render.ago_text(player.get("last_ts")),
+        "last_play": render.fmt_ts(player.get("last_ts")),
         "generated_text": "生成于 " + time.strftime("%Y-%m-%d %H:%M"),
     }
 

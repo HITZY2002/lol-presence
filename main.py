@@ -60,7 +60,7 @@ class _ArchiveHost:
         )
 
 
-@register("astrbot_plugin_lol_presence", "HITZY2002", "英雄联盟国服上线提醒", "v1.3.0")
+@register("astrbot_plugin_lol_presence", "HITZY2002", "英雄联盟国服上线提醒", "v1.4.0")
 class LolPresencePlugin(Star):
     """英雄联盟国服上线提醒：上号/开局/结算自动播报 + /lol 查询指令。"""
 
@@ -604,7 +604,7 @@ class LolPresencePlugin(Star):
 
     @filter.command("lol档案", alias={"LOL档案", "战力档案"})
     async def cmd_archive_card(self, event: AstrMessageEvent):
-        """/lol档案 [@某人] —— 单人 LOL 战力档案卡（archive/ranking 模块）。"""
+        """/lol档案 [@某人/绑定名] [主题] —— 单人 LOL 战力档案卡。"""
         guard = self._archive_unavailable(event)
         if guard is not None:
             yield guard
@@ -620,6 +620,14 @@ class LolPresencePlugin(Star):
             return
         at = self._at_qq(event)
         args = self._tail_args(event, "lol档案", "LOL档案", "战力档案")
+        theme = None
+        if args:
+            from .archive.rank_themes import LEGACY, THEME_KEYS
+
+            candidate = args[-1].lower()
+            if candidate in THEME_KEYS or candidate in LEGACY:
+                theme = candidate
+                args.pop()
         target = at or (event.get_sender_id() if not args else None)
         if target is None:
             query = " ".join(args).strip()
@@ -634,7 +642,7 @@ class LolPresencePlugin(Star):
             return
         try:
             path = await self.archive.render_card(
-                player, await self._group_display_name(event)
+                player, await self._group_display_name(event), theme=theme
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("[LOL] archive 档案卡渲染失败: %s", exc)

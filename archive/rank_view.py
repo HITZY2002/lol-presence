@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """战力榜展示层：把 players 数据装配成 1080px 长图模板上下文。
 
 与旧版 ``presentation.rank_context`` 的区别：
@@ -9,12 +8,18 @@
 
 from __future__ import annotations
 
-import html
+import base64
+import io
 import re
 import time
+import unicodedata
 from pathlib import Path
 
 from . import rank_themes, stats
+
+CANVAS_WIDTH = 1080
+DEFAULT_MASCOTS = Path(__file__).resolve().parents[1] / "assets" / "ai_mascots"
+RANK_COVERS = DEFAULT_MASCOTS.with_name("rank_covers")
 
 MASCOT_FILES = {
     "S": "gpt_dragon",
@@ -22,6 +27,7 @@ MASCOT_FILES = {
     "B": "deepseek_whale",
     "C": "claude_poet",
     "D": "doubao_worker",
+    "X": "guest",
 }
 
 MASCOT_LABEL = {
@@ -30,6 +36,7 @@ MASCOT_LABEL = {
     "B": "大肥鱼 DeepSeek",
     "C": "小克 Claude",
     "D": "豆包 / 外包苦力",
+    "X": "客串看板",
 }
 
 MASCOT_STICKER = {
@@ -38,6 +45,7 @@ MASCOT_STICKER = {
     "B": "蓝色大肥鱼 · 先去吃饭",
     "C": "小克 · 温柔叹气",
     "D": "最直白道歉 / 外包牛马",
+    "X": "",
 }
 
 # 素材缺失时的内联 SVG 兜底（Q 版徽章，绝不出现裂图/空框）。
@@ -109,14 +117,24 @@ def clean_rank(player: dict) -> dict:
     main = parts[0] if parts else ""
     sub = ""
     joined = " ".join(parts[1:]) if len(parts) > 1 else ""
-    match = re.search(r"前\s*([\d.]+)\s*%", joined or cleaned)
+    match = re.search(r"(?:前|TOP)\s*([\d.]+)\s*%", joined or cleaned, re.I)
     if match:
         value = match.group(1).rstrip(".")
         sub = f"TOP {value}%"
-    if not main or "未定级" in main or "暂无" in main:
+    if not main or any(
+        label in main for label in ("未定级", "暂无", "未排位", "无段位")
+    ):
         return {"main": "未定级", "sub": "--"}
     if "LP" in main:
         main = main.split("LP")[0].strip()
+    main = unicodedata.normalize("NFKC", main)
+    division = re.fullmatch(
+        r"(黑铁|青铜|白银|黄金|铂金|翡翠|钻石|大师|宗师|王者)\s*([1-4]|IV|III|II|I)",
+        main,
+    )
+    if division:
+        tier, level = division.groups()
+        main = f"{tier} {('I', 'II', 'III', 'IV')[int(level) - 1] if level.isdigit() else level}"
     return {"main": main, "sub": sub or "--"}
 
 
@@ -136,7 +154,7 @@ def _hai(player: dict) -> str:
 
 def _games_badge(player: dict, max_games: int) -> str:
     games = int(player.get("games") or 0)
-    if games and games < max_games:
+    if player.get("games") is not None and games < max_games:
         return f"[{games}局]"
     return ""
 
@@ -162,22 +180,73 @@ def _clamp_bar(score) -> str:
     return f"{value:.1f}%"
 
 
-def _mascot(tier_key: str, mascot_dir: Path | None) -> dict:
-    svg = MASCOT_SVG.get(tier_key, MASCOT_SVG["D"])
-    path = None
+def load_mascot(tier_key: str, mascot_dir: Path | None) -> dict:
+    """Embed a verified local PNG, or use the matching vector portrait.
+
+    Args:
+        tier_key: The S–D tier assigned to the mascot.
+        mascot_dir: Directory with optional raster portraits.
+
+    Returns:
+        Portrait data and a source indicator for the template and QA.
+    """
+    svg = (
+        MASCOT_SVG.get(tier_key, "")
+        .replace('id="gm"', 'id="mascot-gm-{id}"')
+        .replace("url(#gm)", "url(#mascot-gm-{id})")
+    )
+    uri = None
     if mascot_dir is not None:
-        for ext in (".png", ".jpg", ".jpeg", ".webp"):
-            candidate = mascot_dir / (MASCOT_FILES[tier_key] + ext)
-            if candidate.is_file() and candidate.stat().st_size > 0:
-                path = candidate.as_uri()
-                break
+        candidate = mascot_dir / (MASCOT_FILES[tier_key] + ".png")
+        try:
+            from PIL import Image
+
+            with candidate.open("rb") as handle:
+                data = handle.read(4 * 1024 * 1024 + 1)
+            if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) <= 4 * 1024 * 1024:
+                with Image.open(io.BytesIO(data)) as image:
+                    if (
+                        image.format == "PNG"
+                        and min(image.size) > 100
+                        and max(image.size) <= 4096
+                    ):
+                        image.verify()
+                        with Image.open(io.BytesIO(data)) as original:
+                            original.thumbnail((320, 560))
+                            packed = io.BytesIO()
+                            original.save(packed, format="PNG")
+                        uri = "data:image/png;base64," + base64.b64encode(
+                            packed.getvalue()
+                        ).decode("ascii")
+        except (ImportError, OSError, ValueError, SyntaxError):
+            pass
     return {
+        "key": tier_key,
         "svg": svg,
-        "img": path,
+        "img": uri,
         "label": MASCOT_LABEL[tier_key],
         "sticker": MASCOT_STICKER[tier_key],
-        "source": "local" if path else "svg",
+        "source": "local" if uri else "svg",
     }
+
+
+def load_cover(theme_key: str) -> str | None:
+    """Return an embedded cover from the built-in seven-theme set."""
+    if theme_key in rank_themes.THEMES and theme_key != "ai_moe":
+        try:
+            with (RANK_COVERS / f"{theme_key}.webp").open("rb") as handle:
+                cover = handle.read(1024 * 1024 + 1)
+            if (
+                len(cover) <= 1024 * 1024
+                and cover[:4] == b"RIFF"
+                and cover[8:12] == b"WEBP"
+            ):
+                return "data:image/webp;base64," + base64.b64encode(cover).decode(
+                    "ascii"
+                )
+        except OSError:
+            pass
+    return None
 
 
 def build_rank_context(
@@ -191,19 +260,20 @@ def build_rank_context(
 ) -> dict:
     """装配 1080px 战力榜长图上下文（Top3 领奖台 + 4 名之后梯队列表）。"""
     theme = rank_themes.get_theme(theme_name)
-    theme_css = theme["vars_css"] + "\n" + theme["css"]
+    cover_url = load_cover(theme["key"])
     ordered = sorted(players, key=lambda p: p.get("rank_no", 999))
     total = len(ordered)
     tier_color = {tier["key"]: tier["color"] for tier in stats.TIERS}
     tier_name = {tier["key"]: tier["name"] for tier in stats.TIERS}
 
-    def row(player: dict) -> dict:
+    def row(player: dict, index: int) -> dict:
         rank = clean_rank(player)
         titles = [str(t) for t in (player.get("titles") or []) if str(t).strip()]
         tier = player.get("tier") or {}
         key = str(tier.get("key") or "D")
         return {
             "qq": player.get("qq"),
+            "player_key": index,
             "name": player.get("qq_name") or player.get("qq") or "",
             "game_name": player.get("game_name") or "",
             "tag": player.get("tag") or "",
@@ -229,7 +299,7 @@ def build_rank_context(
             "rank_total": int(player.get("rank_total") or total),
         }
 
-    rows = [row(player) for player in ordered]
+    rows = [row(player, index) for index, player in enumerate(ordered, 1)]
     podium = rows[:3]
     medal_text = {1: "1", 2: "2", 3: "3"}
     for item in podium:
@@ -240,12 +310,17 @@ def build_rank_context(
         podium_order = [podium[1], podium[0], podium[2]]  # 2 - 1 - 3 错落
     else:
         podium_order = list(podium)
-    top3_qq = {item["qq"] for item in podium}
+    podium_keys = {item["player_key"] for item in podium}
+    portrait_dir = (
+        (Path(mascot_dir) if mascot_dir is not None else DEFAULT_MASCOTS)
+        if theme["key"] == "ai_moe"
+        else None
+    )
     groups = []
     for tier in stats.TIERS:
         key = tier["key"]
         tier_all = [item for item in rows if item["tier_key"] == key]
-        rest = [item for item in tier_all if item["qq"] not in top3_qq]
+        rest = [item for item in tier_all if item["player_key"] not in podium_keys]
         note = ""
         if key == "S" and tier_all and not rest:
             note = f"S · 天马 — 全员已登顶领奖台（{len(tier_all)}人）"
@@ -258,7 +333,7 @@ def build_rank_context(
                 "count": len(tier_all),
                 "players": rest,
                 "note": note,
-                "mascot": _mascot(key, Path(mascot_dir) if mascot_dir else None),
+                "mascot": load_mascot(key, portrait_dir),
                 "hollow": "HOLLOWED" if key == "D" else "",
             }
         )
@@ -270,9 +345,9 @@ def build_rank_context(
         {"name": "参团", "value": 20, "color": "#FF3366"},
     ]
     return {
-        "width": width,
+        "width": CANVAS_WIDTH,
         "theme": theme,
-        "theme_css": theme_css,
+        "cover_url": cover_url,
         "group_name": group_name or "本群",
         "total": total,
         "max_games": max_games,
@@ -280,12 +355,12 @@ def build_rank_context(
         "podium": podium,
         "podium_order": podium_order,
         "groups": groups,
+        "guest": load_mascot("X", portrait_dir),
         "has_tier_rows": any(group["players"] for group in groups),
         "weights": weights,
         "weights_total": sum(item["value"] for item in weights),
         "footer_formula": (
-            "权重：海斗分 32% · 胜率 26% · KDA 22% · 参团 20%"
-            "（缺数据按中位 50 计）"
+            "权重：海斗分 32% · 胜率 26% · KDA 22% · 参团 20%（缺数据按中位 50 计）"
         ),
         "footer_command": "/lol档案 @某人 看单人详情",
         "tier_legend": [
@@ -295,8 +370,12 @@ def build_rank_context(
         # 旧模板兼容字段
         "rows": rows,
         "bands": [
-            {"key": tier["key"], "name": tier["name"], "color": tier["color"],
-             "count": sum(1 for item in rows if item["tier_key"] == tier["key"])}
+            {
+                "key": tier["key"],
+                "name": tier["name"],
+                "color": tier["color"],
+                "count": sum(1 for item in rows if item["tier_key"] == tier["key"]),
+            }
             for tier in stats.TIERS
         ],
     }
