@@ -355,9 +355,17 @@ class LolPresencePlugin(Star):
                     self._cfg("match_provider", "server_id", default="hn1") or "hn1"
                 )
                 proxy = str(self._cfg("match_provider", "proxy", default="") or "")
-                sgp = SgpProvider(
-                    self.provider.client, server_id=server_id, proxy=proxy
+                curl_mode = bool(
+                    self._cfg("match_provider", "curl", default=False)
                 )
+                sgp = SgpProvider(
+                    self.provider.client,
+                    server_id=server_id,
+                    proxy=proxy,
+                    curl=curl_mode,
+                )
+                if curl_mode:
+                    logger.info("[LOL] SGP 使用 curl.exe 传输（走 WireSock 隧道）")
                 if proxy:
                     logger.info("[LOL] SGP 使用代理 = %s", proxy)
                 self.matches.register_provider(sgp)

@@ -174,6 +174,13 @@ def client_status() -> dict:
     status["lockfile"]["path"] = str(lockfile)
     info = _parse_lockfile(lockfile)
     if not info:
+        # 国服客户端常见 lockfile 0 字节但 LeagueClientUx 在线：presence 可以通过
+        # UX 日志发现 LCU。不要误判成卡死并反复重启客户端。
+        if status["process"]["league_ux"] or status["process"]["league_client"]:
+            status["healthy"] = True
+            status["lcu"]["online"] = True
+            status["reason"] = "客户端在线（lockfile 为空，UX 进程在运行）"
+            return status
         status["reason"] = (
             "lockfile 为空：客户端还没登录 / 正在更新 / 已被关闭（节省模式下 UX 被关不影响这里）"
         )

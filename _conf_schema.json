@@ -118,6 +118,12 @@
         "type": "string",
         "default": "",
         "hint": "留空直连；填 http://127.0.0.1:7897 可走本地 Clash 等桥接。注意国服 SGP 对海外出口通常不可达。"
+      },
+      "curl": {
+        "description": "SGP 使用 curl.exe 传输",
+        "type": "bool",
+        "default": false,
+        "hint": "开启后用系统 curl.exe 发 SGP 请求；配合 WireSock 只放行游戏应用+curl.exe 时，战绩走阿里云而机器人其它网络保持走 Clash。"
       }
     }
   },

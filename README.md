@@ -179,24 +179,28 @@ WebUI → 插件 → LOL 上线提醒 → 配置：
 TLS 握手直接重置（TCP 能连、TLS 立刻 EOF），表现为 `/lol战绩`、`/lol段位` 全部失败，
 但客户端在线状态、海斗查分正常。
 
-推荐用 **WireGuard/WireSock 连一台国内中转（如阿里云）**。经验证：
+推荐用 **WireGuard/WireSock 连一台国内中转（如阿里云）**，并且**只分流 LOL 相关流量**：
 
-- 只把 SGP/RSO 目标 IP 走隧道（`lol-sgp-all`）可以让机器人查到战绩，但**游戏客户端登录流量不走隧道**，会报「服务器或网络返回失败」；
-- **推荐直接整个系统走隧道**（`AllowedIPs = 0.0.0.0/0`、去掉 AllowedApps 限制）：游戏登录、SGP 战绩、机器人查询一起通。WireSock 的按应用捕获与 Clash TUN 同时开启时容易冲突，按目标/全量捕获更稳定。
+- **不要**用 `AllowedIPs = 0.0.0.0/0` + 空 AllowedApps 的“全隧道”——那会把 Clash/浏览器等全部流量也劫持到阿里云，导致 Google 等都上不去；
+- 推荐做法：`AllowedIPs = 0.0.0.0/0`，`AllowedApps` 只放游戏应用（WeGame/英雄联盟目录/LeagueClient/LeagueClientUx/CrossProxy 等）**再加 `curl.exe`**；
+- 游戏客户端登录走隧道（否则国服登录会报“服务器或网络返回失败”）；
+- 插件查 SGP 时开启 `match_provider.curl = true`，用系统 `curl.exe` 发请求——`curl.exe` 被 WireSock 放行所以走阿里云，而 AstrBot 的 python 进程不在放行列表里，LLM/QQ 等网络**保持原样（走 Clash）**；
+- `match_provider.proxy` 必须留空。
 
-操作：
+在本机落地（示例）：
 
-1. 准备好到中转服务器的 WireGuard 配置（`full.conf`）；
-2. `python scripts/wiresock_sgp_profile.py --input full.conf --output lol-full.conf`（默认 `--mode full`，即全隧道）；
-3. 导入并连接：
+1. 从原全量配置复制一份，把 `AllowedApps` 追加 `curl.exe`：
    ```
-   wiresock-connect-cli import D:\path\lol-full.conf
-   wiresock-connect-cli connect lol-full -exit
+   #@ws:AllowedApps = D:\Program Files (x86)\WeGame, D:\Program Files (x86)\英雄联盟(26), wegame, LeagueClient, LeagueClientUx, LeagueClientUxRender, League of Legends, CrossProxy, icreateLol, LolAICoach, curl.exe
    ```
-4. 插件配置 **`match_provider.proxy` 必须留空**——填 HTTP 代理会让 SGP 请求绕过隧道；
-5. 客户端自动维护会优先拉起 `Launcher\Client.exe`（无需管理员权限）；若只有 TCLS\client.exe 需要提权，请让 AstrBot 以管理员身份运行；
-6. `/lol状态` 或日志里看到「实时战绩」恢复即成功。看门狗脚本会周期检查
-   `wiresock-connect-cli status`，未连接时自动 `connect lol-full -exit`。
+2. 导入并连接：
+   ```
+   wiresock-connect-cli import lol-game-curl.conf
+   wiresock-connect-cli connect lol-game-curl -exit
+   ```
+3. 插件配置：`archive.curl` 不存在；请设 `match_provider.curl = true`，`match_provider.proxy = ""`；
+4. 验证：浏览器/Clash 正常；日志出现 `SGP 使用 curl.exe 传输`；`/lol状态` 与 `/lol榜` 能实时拉战绩；
+5. 看门狗脚本会周期检查 `wiresock-connect-cli status`，未连接时自动 `connect lol-game-curl -exit`。
 
 > 隧道配置含私钥，必须留在本机，禁止提交到仓库或群聊。中转服务器需要允许 WireGuard
 > 端口与转发；没有中转服务器时，插件会在 SGP 不可用时自动回退缓存并明确标注。

@@ -76,12 +76,22 @@ class SgpProvider(MatchProvider):
 
     name = "sgp"
 
-    def __init__(self, lcu_client, server_id: str = "hn1", insecure: bool = False, proxy: str = ""):
+    def __init__(
+        self,
+        lcu_client,
+        server_id: str = "hn1",
+        insecure: bool = False,
+        proxy: str = "",
+        curl: bool = False,
+    ):
         self.lcu = lcu_client  # providers.lcu.LcuClient
         self.server_id = server_id if server_id in SGP_SERVERS else "hn1"
         self.base_url = SGP_SERVERS[self.server_id]
         self._insecure = insecure
         self.proxy = str(proxy or "").strip()
+        # curl 模式：用系统 curl.exe 发 SGP 请求。WireSock 只放行游戏应用 + curl.exe，
+        # 这样 SGP 走阿里云隧道，而机器人进程的 LLM/其它请求仍走 Clash。
+        self.curl_mode = bool(curl)
         self._session: aiohttp.ClientSession | None = None
         self._entitlements: str | None = None
         self._entitlements_exp: float = 0.0
@@ -152,22 +162,87 @@ class SgpProvider(MatchProvider):
             )
         return self._session
 
+    async def _aio_get(
+        self, url: str, headers: dict, params: dict | None
+    ) -> tuple[int, str]:
+        s = await self._session_http()
+        async with s.get(
+            url,
+            proxy=self.proxy or None,
+            params=params,
+            headers=headers,
+        ) as resp:
+            return resp.status, await resp.text()
+
+    async def _curl_get(
+        self, url: str, headers: dict, params: dict | None
+    ) -> tuple[int, str]:
+        """通过系统 curl.exe 发请求（WireSock 放行 curl.exe → 走阿里云隧道）。"""
+        import asyncio
+        import json as _json
+        import subprocess
+        from urllib.parse import urlencode
+
+        if params:
+            url = url + ("&" if "?" in url else "?") + urlencode(params)
+        args = [
+            "curl.exe",
+            "-sS",
+            "-k",
+            "--max-time",
+            "15",
+            "-w",
+            "\n%{http_code}",
+            url,
+        ]
+        for key, value in headers.items():
+            args += ["-H", f"{key}: {value}"]
+
+        def run() -> tuple[int, str]:
+            # 不要用 text=True：Windows 默认按 GBK 解码，SGP 返回 UTF-8 时会炸。
+            proc = subprocess.run(
+                args,
+                capture_output=True,
+                timeout=20,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            stderr = (proc.stderr or b"").decode("utf-8", "replace")
+            if proc.returncode != 0:
+                raise SgpError(f"curl failed rc={proc.returncode}: {stderr[:80]}")
+            out = (proc.stdout or b"").decode("utf-8", "replace")
+            body, _, status_text = out.rpartition("\n")
+            try:
+                status = int(status_text.strip() or 0)
+            except ValueError:
+                status = 0
+            if not body:
+                body = out
+            return status, body
+
+        status, body = await asyncio.to_thread(run)
+        if status == 200 and body.strip():
+            try:
+                _json.loads(body)
+            except ValueError:
+                raise SgpError("curl returned non-json body") from None
+        return status, body
+
     async def _sgp_get(
         self, path: str, token_kind: str, params: dict | None = None
     ) -> dict:
         """GET an SGP endpoint, refreshing the token once on 401.
 
-        LCU 重连或客户端续期后旧 token 会立即失效；这里刷新后**当场重试一次**，
-        避免一次 401 让整轮查询都落到 LCU 兜底（参考 LeagueAkari 的 token
-        状态管理：token 变化即刷新，不等待下一次调用）。
+        ``curl_mode=True`` 时使用 curl.exe 发送（项目环境用 WireSock 只放行
+        curl/游戏应用；python 自身保持走 Clash）。
         """
-        s = await self._session_http()
+        import json as _json
+
         kinds = [token_kind]
         if token_kind == "entitlements":
             # 国服 entitlements token 过期后 LCU 可能继续返回旧 token，
             # league-session token 对 match-history 接口同样有效，作为兜底。
             kinds.append("league-session")
-        last_error: SgpAuthError | None = None
+        last_error = None
         for kind in kinds:
             for attempt in range(2):
                 try:
@@ -175,33 +250,42 @@ class SgpProvider(MatchProvider):
                 except SgpAuthError as exc:
                     last_error = exc
                     break
-                async with s.get(
-                    f"{self.base_url}{path}",
-                    proxy=self.proxy or None,
-                    params=params,
-                    headers={"Authorization": f"Bearer {token}"},
-                ) as resp:
-                    if resp.status == 401:
-                        last_error = SgpAuthError(
-                            f"sgp 401 ({kind} token)"
-                        )
-                        if kind == "entitlements":
-                            self._entitlements = None
-                        else:
-                            self._league_session = None
-                        if attempt == 0:
-                            continue
-                        break
-                    if resp.status == 403 and kind == "entitlements":
-                        last_error = SgpAuthError("sgp 403 (entitlements token)")
-                        break
-                    if resp.status == 404:
-                        return {}
-                    if resp.status == 429:
-                        raise SgpRateLimitError("sgp 429 rate limited")
-                    if resp.status >= 500:
-                        raise SgpError(f"sgp server error {resp.status}")
-                    return await resp.json(content_type=None) or {}
+                url = f"{self.base_url}{path}"
+                headers = {"Authorization": f"Bearer {token}"}
+                try:
+                    if self.curl_mode:
+                        status, text = await self._curl_get(url, headers, params)
+                    else:
+                        status, text = await self._aio_get(url, headers, params)
+                except SgpError:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    last_error = SgpError(f"sgp request failed: {type(exc).__name__}")
+                    break
+                if status == 401:
+                    last_error = SgpAuthError(f"sgp 401 ({kind} token)")
+                    if kind == "entitlements":
+                        self._entitlements = None
+                    else:
+                        self._league_session = None
+                    if attempt == 0:
+                        continue
+                    break
+                if status == 403 and kind == "entitlements":
+                    last_error = SgpAuthError("sgp 403 (entitlements token)")
+                    break
+                if status == 404:
+                    return {}
+                if status == 429:
+                    raise SgpRateLimitError("sgp 429 rate limited")
+                if status >= 500:
+                    raise SgpError(f"sgp server error {status}")
+                if not text.strip():
+                    return {}
+                try:
+                    return _json.loads(text) or {}
+                except ValueError:
+                    raise SgpError("sgp returned non-json body") from None
         raise last_error or SgpAuthError("sgp auth failed")
 
     async def close(self) -> None:
@@ -279,19 +363,24 @@ class SgpProvider(MatchProvider):
             params["tagLine"] = tag_line
         try:
             token = await self._get_token("entitlements")
-            s = await self._session_http()
-            async with s.get(
-                RSO_ALIASES_URL,
-                params=params,
-                proxy=self.proxy or None,
-                headers={"Authorization": f"Bearer {token}"},
-            ) as resp:
-                if resp.status == 404:
-                    return None
-                if resp.status == 401:
-                    await self.invalidate_tokens()
-                    raise SgpAuthError("aliases 401")
-                data = await resp.json(content_type=None)
+            headers = {"Authorization": f"Bearer {token}"}
+            if self.curl_mode:
+                status, text = await self._curl_get(
+                    RSO_ALIASES_URL, headers, params
+                )
+                import json as _json
+
+                data = _json.loads(text) if text.strip() else {}
+            else:
+                status, text = await self._aio_get(RSO_ALIASES_URL, headers, params)
+                import json as _json
+
+                data = _json.loads(text) if text.strip() else {}
+            if status == 404:
+                return None
+            if status == 401:
+                await self.invalidate_tokens()
+                raise SgpAuthError("aliases 401")
             aliased = (data or {}).get("aliasedEntities") or []
             if aliased:
                 return aliased[0].get("puuid")
