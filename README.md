@@ -179,46 +179,27 @@ WebUI → 插件 → LOL 上线提醒 → 配置：
 TLS 握手直接重置（TCP 能连、TLS 立刻 EOF），表现为 `/lol战绩`、`/lol段位` 全部失败，
 但客户端在线状态、海斗查分正常。
 
-推荐用 **WireGuard/WireSock 连一台国内中转（如阿里云）**，并做**目的地分流**：只让
-SGP/RSO 的目标 IP 走隧道，其余流量（LLM、QQ、浏览器）保持原样：
+推荐用 **WireGuard/WireSock 连一台国内中转（如阿里云）**。经验证：
 
-1. 先在 WireSock 里导入一份到中转服务器的隧道配置（全量或已有配置均可）；
-2. 生成只路由 SGP/RSO 的配置：
-   `python scripts/wiresock_sgp_profile.py --input full.conf --output lol-sgp-all.conf`
+- 只把 SGP/RSO 目标 IP 走隧道（`lol-sgp-all`）可以让机器人查到战绩，但**游戏客户端登录流量不走隧道**，会报「服务器或网络返回失败」；
+- **推荐直接整个系统走隧道**（`AllowedIPs = 0.0.0.0/0`、去掉 AllowedApps 限制）：游戏登录、SGP 战绩、机器人查询一起通。WireSock 的按应用捕获与 Clash TUN 同时开启时容易冲突，按目标/全量捕获更稳定。
+
+操作：
+
+1. 准备好到中转服务器的 WireGuard 配置（`full.conf`）；
+2. `python scripts/wiresock_sgp_profile.py --input full.conf --output lol-full.conf`（默认 `--mode full`，即全隧道）；
 3. 导入并连接：
    ```
-   wiresock-connect-cli import D:\path\lol-sgp-all.conf
-   wiresock-connect-cli connect lol-sgp-all -exit
+   wiresock-connect-cli import D:\path\lol-full.conf
+   wiresock-connect-cli connect lol-full -exit
    ```
 4. 插件配置 **`match_provider.proxy` 必须留空**——填 HTTP 代理会让 SGP 请求绕过隧道；
-5. `/lol状态` 或日志里看到「实时战绩」恢复即成功。看门狗脚本可周期检查
-   `wiresock-connect-cli status`，未连接时自动 `connect lol-sgp-all -exit`。
+5. 客户端自动维护会优先拉起 `Launcher\Client.exe`（无需管理员权限）；若只有 TCLS\client.exe 需要提权，请让 AstrBot 以管理员身份运行；
+6. `/lol状态` 或日志里看到「实时战绩」恢复即成功。看门狗脚本会周期检查
+   `wiresock-connect-cli status`，未连接时自动 `connect lol-full -exit`。
 
-> 该方案只把战绩接口流量交给中转服务器，不上传账号密码；隧道配置含私钥，
-> 必须留在本机，禁止提交到仓库或群聊。无中转服务器时，插件会在 SGP 不可用时
-> 自动回退缓存并明确标注。
-
-## 战力榜视觉主题（7 套）
-
-`/lol榜` 现在是 **1080px 长图 + 防错位公共布局底座 + 7 套视觉主题包**，主题只影响配色与装饰，不影响战力算法与数据字段：
-
-| 主题 | 风格 |
-| --- | --- |
-| `ionia` | 艾欧尼亚 · 灵花墨影（东方暗黑奇幻电竞） |
-| `demacia` | 德玛西亚 · 禁魔白石（高对比亮色建筑史诗） |
-| `darksouls` | 黑暗之魂 · 传火余烬（哥特魂系 HUD） |
-| `ai_moe` | AI 娘化天团 · 二游机能战力板 |
-| `arcane` | 皮城与祖安 · 海克斯微光双城 |
-| `horseracing` | 港式《马经》战力日报 |
-| `vct` | VCT 赛事转播 HUD |
-
-- `/lol榜`、`/lol档案` 和 `/lol档案 @某人` 不需要主题参数。默认每次独立从 7 套主题中随机抽取，可能连续抽到同一套；
-- 如要固定主题，可在插件设置中改 `archive.theme`（默认 `random`）；
-- 布局契约：8 列固定 Grid（排名/头像/玩家信息/战力/胜率/KDA/段位/海斗），昵称和游戏 ID 强制单行省略，称号胶囊不折行，段位主副行不截断；
-- `ai_moe` 可从 `assets/ai_mascots/` 读取五档自备立绘和一张总榜客串图。仓库不包括私有立绘；未安装立绘时使用对应的内置 SVG 徽章。
-- 另外六套共用 `assets/rank_covers/` 中的生成插画。插画和 AI 娘角色随 HTML 内嵌；榜单和个人档案默认用 1080 px 逻辑宽度与 2×截图倍率。个人档案区分无明细、缓存回退和真实零值。
-
-> 使用 `scripts/preview_rank_themes.py <cache.json> <输出目录> --browser <Chromium路径> --require-covers`，可对至少四人的私有缓存生成七张 `preview_*.png` 和一份 `validation.json`。请勿提交真实群友的缓存或预览图。
+> 隧道配置含私钥，必须留在本机，禁止提交到仓库或群聊。中转服务器需要允许 WireGuard
+> 端口与转发；没有中转服务器时，插件会在 SGP 不可用时自动回退缓存并明确标注。
 
 ## 播报逻辑
 

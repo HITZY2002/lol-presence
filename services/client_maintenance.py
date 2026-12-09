@@ -101,6 +101,7 @@ class ClientMaintenance:
         self._last_restart = 0.0
         self._last_update = 0.0
         self._updating_since = 0.0
+        self._waiting_since = 0.0
         self._closed = False
 
     # ---------- 状态 ----------
@@ -153,6 +154,7 @@ class ClientMaintenance:
         if healthy and not state.needs_update:
             state.phase = "lcu_online"
             state.reason = "客户端在线"
+            self._waiting_since = 0.0
             if state.game_version and state.game_version != self._last_version:
                 if self._last_version:
                     self._record(f"客户端版本更新：{self._last_version} → {state.game_version}")
@@ -224,6 +226,19 @@ class ClientMaintenance:
         if launcher:
             state.phase = "waiting_login"
             state.reason = "启动器已打开，等待登录/更新（不重复拉起）"
+            if not self._waiting_since:
+                self._waiting_since = now
+            elif now - self._waiting_since > self.update_timeout_minutes * 60:
+                # 启动器开了很久但客户端始终没起来：重试一次拉起（不杀 WeGame）。
+                self._last_launch = now
+                launched = await asyncio.to_thread(self.ops.launch_client)
+                self._record(
+                    "启动器长时间未拉起客户端，已重试拉起"
+                    if launched
+                    else "启动器长时间未拉起客户端，重试拉起失败"
+                )
+                self._waiting_since = 0.0
+                state.phase = "starting"
             self._persist()
             return state
 

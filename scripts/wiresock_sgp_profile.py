@@ -63,6 +63,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True, help="现有全量隧道配置")
     parser.add_argument("--output", type=Path, required=True, help="输出的分流配置")
+    parser.add_argument(
+        "--mode",
+        choices=("full", "sgp-only"),
+        default="full",
+        help=(
+            "full=整个系统流量走中转（推荐：游戏登录与 SGP 都能通）；"
+            "sgp-only=只把腾讯 SGP/RSO 目标 IP 走中转（仅机器人查战绩，游戏本体仍走本地网络）"
+        ),
+    )
     args = parser.parse_args()
 
     ranges = resolve_ranges(SGP_HOSTS)
@@ -72,9 +81,12 @@ def main() -> None:
     for line in args.input.read_text(encoding="utf-8-sig").splitlines():
         stripped = line.strip()
         if stripped.startswith("AllowedIPs"):
-            lines.append("AllowedIPs = " + ",".join(ranges))
+            if args.mode == "full":
+                lines.append("AllowedIPs = 0.0.0.0/0")
+            else:
+                lines.append("AllowedIPs = " + ",".join(ranges))
         elif stripped.startswith("#@ws:AllowedApps"):
-            # 不按应用捕获：只按目标 IP 捕获，避免与 Clash TUN 等其它 VPN 冲突。
+            # 不按应用捕获：按目标（或全量）捕获，避免与 Clash TUN 等其它 VPN 冲突。
             continue
         else:
             lines.append(line)

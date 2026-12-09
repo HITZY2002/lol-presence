@@ -110,12 +110,42 @@ def _process_running(name: str) -> bool:
         return False
 
 
+def _client_launcher_window() -> bool:
+    """Whether the CN game login window (Launcher\\Client.exe) is open.
+
+    直接按 image name 匹配 ``client.exe`` 可能误伤其它软件；这里用
+    ``tasklist /V`` 读窗口标题，只认“英雄联盟”/League 登录窗口。
+    """
+    try:
+        output = subprocess.run(
+            ["tasklist", "/V", "/FI", "IMAGENAME eq client.exe", "/NH"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            creationflags=_CREATE_NO_WINDOW,
+        ).stdout
+        if "英雄联盟" in output or "League of Legends" in output:
+            return True
+        if "client.exe" in output.lower():
+            # 读不到窗口标题时（会话隔离等），退化为进程存在即视为登录器已开。
+            return True
+        return False
+    except Exception:  # noqa: BLE001
+        return _process_running("client.exe")
+
+
 def launcher_running() -> bool:
-    """Whether TCLS / Riot launcher is already open (waiting for login)."""
-    return any(
-        _process_running(name)
-        for name in ("tcls_core.exe", "wegame.exe", "RiotClientServices.exe")
-    )
+    """Whether a real login/launcher window is open (waiting for login).
+
+    注意：WeGame / ``tcls_core.exe`` 会长期驻留托盘（甚至开机自启），
+    不能作为“正在等待登录”的依据，否则客户端没开时也会被判定为
+    waiting_login，自动启动永远不会触发。这里只看：
+    * RiotClientServices.exe（Riot 登录器）
+    * Launcher\\Client.exe / TCLS client.exe 的登录窗口
+    """
+    if _process_running("RiotClientServices.exe"):
+        return True
+    return _client_launcher_window()
 
 
 def client_status() -> dict:
@@ -179,31 +209,49 @@ def client_status() -> dict:
 
 
 def _launcher_candidates() -> list[Path]:
+    """启动器候选；优先 Launcher\\Client.exe（无需提权，直接出登录窗）。"""
     candidates: list[Path] = []
     install = _registry_install_dir()
+    roots: list[Path] = []
     if install:
-        candidates.append(Path(install) / "TCLS" / "Client.exe")
-        candidates.append(Path(install) / "TCLS" / "client.exe")
-    for folder in _LAUNCHER_DIRS:
-        candidates.append(Path(folder) / "Client.exe")
+        roots.append(Path(install))
+    roots += [Path(folder).parent for folder in _LAUNCHER_DIRS]
+    seen: set[str] = set()
+    for root in roots:
+        for relative in (
+            Path("Launcher") / "Client.exe",
+            Path("TCLS") / "client.exe",
+            Path("TCLS") / "Client.exe",
+        ):
+            candidate = root / relative
+            key = str(candidate).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append(candidate)
     return candidates
 
 
 def launch_client() -> bool:
     """Start the TCLS launcher (it checks/updates and opens the login window)."""
     for launcher in _launcher_candidates():
-        if launcher.exists():
-            try:
-                subprocess.Popen(
-                    [str(launcher)],
-                    cwd=str(launcher.parent),
-                    creationflags=_DETACHED,
-                )
-                logger.info("[LOL] 已尝试启动客户端启动器：%s", launcher)
-                return True
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("[LOL] 启动客户端失败：%s", exc)
-    logger.warning("[LOL] 未找到 TCLS/WeGame 启动器，无法自动启动客户端")
+        if not launcher.exists():
+            continue
+        try:
+            subprocess.Popen(
+                [str(launcher)],
+                cwd=str(launcher.parent),
+                creationflags=_DETACHED,
+            )
+            logger.info("[LOL] 已尝试启动客户端启动器：%s", launcher)
+            return True
+        except OSError as exc:
+            # WinError 740: 该 exe 需要管理员权限（TCLS\client.exe 常见），
+            # 继续尝试下一个候选（Launcher\Client.exe 不需要提权）。
+            logger.warning("[LOL] 启动器 %s 失败：%s", launcher.name, exc)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[LOL] 启动客户端失败：%s", exc)
+    logger.warning("[LOL] 未找到可用的 TCLS/WeGame 启动器，无法自动启动客户端")
     return False
 
 
