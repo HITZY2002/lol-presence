@@ -90,6 +90,8 @@ class LolPresencePlugin(Star):
         self._presence_reconcile_interval = 300
         self._presence_cfg: dict = {}
         self._qq_names_cache: dict[str, str] = {}
+        self._group_names_cache: dict[str, str] = {}
+        self._group_names_at = 0.0
         self._qq_names_at = 0.0
 
     # ---------------- 配置 ----------------
@@ -706,6 +708,83 @@ class LolPresencePlugin(Star):
             return None, f"未找到「{name_args[0]}」的绑定，请让对方先 /lol 绑定"
         return event.get_sender_id(), ""
 
+
+    def _onebot_http(self, action: str, params: dict) -> dict | None:
+        """调用 SnowLuma 的 OneBot HTTP API（只在本机回环使用）。"""
+        import json as _json
+        import urllib.request
+
+        # data_dir = AstrBot/data/plugin_data/<plugin>；SnowLuma 在 AstrBot 的同级目录。
+        snowluma = self.data_dir.parents[3] / "SnowLuma" / "config" if self.data_dir else None
+        if snowluma is None or not snowluma.is_dir():
+            return None
+        server = None
+        for cfg_file in snowluma.glob("onebot_*.json"):
+            try:
+                payload = _json.loads(cfg_file.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                continue
+            for item in ((payload.get("networks") or {}).get("httpServers") or []):
+                if item.get("host") and item.get("port"):
+                    server = item
+                    break
+            if server:
+                break
+        if not server:
+            return None
+        url = f"http://{server.get('host')}:{server.get('port')}/"
+        body = _json.dumps(
+            {"action": action, "params": params}, ensure_ascii=False
+        ).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        token = str(server.get("accessToken") or "").strip()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            request = urllib.request.Request(url, data=body, headers=headers)
+            with urllib.request.urlopen(request, timeout=8) as response:
+                data = _json.loads(response.read().decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("[LOL] OneBot API %s 失败：%s", action, exc)
+            return None
+        return data.get("data")
+
+    def group_member_name_map(self) -> dict[str, str]:
+        """QQ → 群名片/群昵称（OneBot 群成员列表，缓存 10 分钟）。"""
+        now = time.time()
+        if self._group_names_cache and now - self._group_names_at < 600:
+            return dict(self._group_names_cache)
+        if not self.data_dir:
+            return dict(self._group_names_cache)
+        groups_db = self.data_dir / "lol_presence.db"
+        try:
+            conn = sqlite3.connect(f"file:{groups_db.as_posix()}?mode=ro", uri=True)
+            rows = [
+                str(row[0])
+                for row in conn.execute(
+                    "select group_id from groups where enabled = 1"
+                ).fetchall()
+            ]
+            conn.close()
+        except sqlite3.Error:
+            rows = []
+        mapping: dict[str, str] = {}
+        for group_id in rows:
+            members = self._onebot_http(
+                "get_group_member_list", {"group_id": int(group_id)}
+            )
+            for member in members or []:
+                qq = str(member.get("user_id") or "").strip()
+                if not qq:
+                    continue
+                name = str(member.get("card") or member.get("nickname") or "").strip()
+                if name:
+                    mapping[qq] = name
+        if mapping:
+            self._group_names_cache = mapping
+            self._group_names_at = now
+        return dict(mapping)
+
     def qq_names_map(self) -> dict[str, str]:
         """从 AstrBot 的 umo_senders 读取 QQ→群昵称，供榜单显示昵称而不是 QQ 号。"""
         now = time.time()
@@ -732,8 +811,14 @@ class LolPresencePlugin(Star):
         for row in rows:
             qq = str(row["sender_id"] or "").strip()
             name = str(row["sender_name"] or "").strip()
-            if qq and name:
-                mapping[qq] = name
+            if not qq or not name:
+                continue
+            # 纯 QQ 号不是昵称：只在没有其它名字时兜底，别覆盖真实群名片。
+            if name == qq and qq in mapping:
+                continue
+            mapping[qq] = name
+        # 群成员列表里的 card/nickname 最准（新绑定成员可能还没在 umo_senders 里）。
+        mapping.update(self.group_member_name_map())
         self._qq_names_cache = mapping
         self._qq_names_at = now
         return dict(mapping)

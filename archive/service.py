@@ -200,6 +200,8 @@ class ArchiveService:
         self._players: list[dict] | None = None
         self._loaded_at = 0.0
         self._source = "none"
+        self._signature = ""
+        self._loaded_signature = ""
         self._lock = asyncio.Lock()
         self._hex_reader: HexdataReader | None = None
 
@@ -219,12 +221,20 @@ class ArchiveService:
             and now - self._loaded_at < self.cache_seconds
         ):
             return self._players
+        bindings = await self._bindings()
+        signature = self._bindings_signature(bindings)
         if not force:
             cached = self._load_cache()
+            if cached and self._loaded_signature and (
+                self._loaded_signature != signature
+            ):
+                logger.info("[archive] 绑定有变化，忽略旧榜单缓存，重新收集")
+                cached = None
             if cached:
                 self._players = cached
                 self._loaded_at = time.time()
                 self._source = "cache"
+                self._signature = signature
                 logger.info("[archive] 命中磁盘缓存：%s 人", len(cached))
                 return cached
 
@@ -238,9 +248,10 @@ class ArchiveService:
                 return self._players
 
             logger.info("[archive] 开始收集榜单数据（force=%s）", force)
+            self._signature = signature
             try:
                 players = await asyncio.wait_for(
-                    self._collect(), timeout=self.collect_timeout
+                    self._collect(bindings), timeout=self.collect_timeout
                 )
             except asyncio.TimeoutError:
                 logger.warning(
@@ -339,8 +350,8 @@ class ArchiveService:
 
     # ---------------- 数据收集 ----------------
 
-    async def _collect(self) -> list[dict]:
-        bindings = await self._bindings()
+    async def _collect(self, bindings: list[dict] | None = None) -> list[dict]:
+        bindings = bindings if bindings is not None else await self._bindings()
         if not bindings:
             logger.info("[archive] 没有可用绑定，跳过收集")
             return []
@@ -410,6 +421,15 @@ class ArchiveService:
         for player in players:
             player["titles"] = stats.make_titles(player, players)
         return players
+
+
+    @staticmethod
+    def _bindings_signature(bindings: list[dict]) -> str:
+        """绑定集合签名：QQ+puuid 排序拼接，用来判断缓存是否过期（新绑定/换号）。"""
+        pairs = sorted(
+            f"{binding.get('qq')}:{binding.get('puuid')}" for binding in bindings
+        )
+        return "|".join(pairs)
 
     async def _bindings(self) -> list[dict]:
         """读取宿主绑定并归一化；兼容 dict / dataclass 两种绑定形状。"""
@@ -589,7 +609,10 @@ class ArchiveService:
         if int(payload.get("schema") or 0) < CACHE_SCHEMA:
             return None
         players = payload.get("players")
-        return players if isinstance(players, list) and players else None
+        if isinstance(players, list) and players:
+            self._loaded_signature = str(payload.get("bindings") or "")
+            return players
+        return None
 
     def _save_cache(self) -> None:
         players = self._players or []
@@ -603,7 +626,12 @@ class ArchiveService:
         try:
             self.cache_path.write_text(
                 json.dumps(
-                    {"schema": CACHE_SCHEMA, "at": time.time(), "players": players},
+                    {
+                    "schema": CACHE_SCHEMA,
+                    "at": time.time(),
+                    "players": players,
+                    "bindings": self._signature,
+                },
                     ensure_ascii=False,
                 ),
                 encoding="utf-8",
