@@ -46,6 +46,7 @@ host 约定（鸭子类型，全部用 getattr 兼容）
 from __future__ import annotations
 
 import asyncio
+import copy
 import inspect
 import json
 import logging
@@ -153,6 +154,10 @@ class ArchiveService:
         self.collect_timeout = float(
             _lookup(self.config, "collect_timeout", default=240) or 240
         )
+        # SGP 对同一出口 IP 有并发/频率限制：默认只并发 2 个玩家，失败再重试。
+        self.collect_concurrency = max(
+            1, int(_lookup(self.config, "collect_concurrency", default=2) or 2)
+        )
         self.endpoint = str(
             _lookup(
                 self.config,
@@ -245,7 +250,9 @@ class ArchiveService:
                 for player in fallback:
                     player["stale"] = True
                 return fallback
-            live = sum(1 for p in players if p.get("source") == "live")
+            live = sum(
+                1 for p in players if p.get("source") == "live" and not p.get("stale")
+            )
             logger.info("[archive] 战绩收集完成：%s 人，实时 %s 人", len(players), live)
 
             # 一条实时战绩都没抓到：优先返回上一次抓到过实时数据的缓存，
@@ -341,12 +348,23 @@ class ArchiveService:
         qq_name = await self._qq_names()
         qq_of = {binding["puuid"]: binding["qq"] for binding in bindings}
 
-        semaphore = asyncio.Semaphore(4)
+        semaphore = asyncio.Semaphore(self.collect_concurrency)
+        # 上一次成功抓到的玩家数据：某个玩家这次抓失败时直接复用它，别让整栏变 0。
+        previous = {
+            player.get("puuid"): player
+            for player in (self._load_cache(ignore_ttl=True) or [])
+            if player.get("puuid") and (player.get("games") or 0) > 0
+        }
 
         async def one(binding: dict) -> tuple[dict, list[dict], dict]:
             puuid = binding["puuid"]
             async with semaphore:
                 matches = await self._fetch_live(puuid)
+                if not matches:
+                    logger.warning(
+                        "[archive] %s 本次没有抓到战绩，尝试复用上次数据",
+                        binding.get("game_name") or puuid[:8],
+                    )
                 rank = await self._fetch_rank(puuid)
             return binding, matches, rank
 
@@ -360,17 +378,29 @@ class ArchiveService:
                 )
         graph = stats.teammate_graph(dict(by_game), qq_of)
 
-        players = [
-            stats.build_player(
-                binding,
-                matches,
-                rank,
-                presence.get(binding["puuid"], {}),
-                graph.get(binding["qq"], Counter()),
-                qq_name,
+        players = []
+        reused = 0
+        for binding, matches, rank in rows:
+            prev = previous.get(binding["puuid"])
+            if not matches and prev:
+                cached = copy.deepcopy(prev)
+                cached["stale"] = True
+                cached["qq_name"] = qq_name.get(binding["qq"]) or cached.get("qq_name")
+                players.append(cached)
+                reused += 1
+                continue
+            players.append(
+                stats.build_player(
+                    binding,
+                    matches,
+                    rank,
+                    presence.get(binding["puuid"], {}),
+                    graph.get(binding["qq"], Counter()),
+                    qq_name,
+                )
             )
-            for binding, matches, rank in rows
-        ]
+        if reused:
+            logger.info("[archive] 复用上次战绩数据：%s 人", reused)
 
         await self._attach_hexdata(players, bindings)
         stats.apply_hex_rank_fallback(players)
@@ -415,17 +445,26 @@ class ArchiveService:
         fetch = getattr(service, "get_history", None)
         if fetch is None:
             return []
-        try:
-            raw = await asyncio.wait_for(
-                fetch(puuid, count=self.max_games), timeout=FETCH_TIMEOUT
+        raw = None
+        last_error: Exception | None = None
+        for attempt in range(3):
+            try:
+                raw = await asyncio.wait_for(
+                    fetch(puuid, count=self.max_games), timeout=FETCH_TIMEOUT
+                )
+                break
+            except asyncio.CancelledError:
+                raise
+            except asyncio.TimeoutError as exc:
+                last_error = exc
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+            if attempt < 2:
+                await asyncio.sleep(2.0 + attempt * 3.0)
+        if raw is None:
+            logger.warning(
+                "[archive] 拉取 %s 战绩失败（已重试）：%s", puuid[:8], last_error
             )
-        except asyncio.TimeoutError:
-            logger.warning("[archive] 拉取 %s 战绩超时", puuid[:8])
-            return []
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("[archive] 拉取 %s 战绩失败：%s", puuid[:8], exc)
             return []
         out = []
         for item in raw or []:
