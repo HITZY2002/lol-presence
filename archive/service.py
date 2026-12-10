@@ -149,6 +149,10 @@ class ArchiveService:
             )
             or 1080
         )
+        # 单次收集总超时：防止某个 SGP/LCU 请求卡死时 /lol榜 永远不返回。
+        self.collect_timeout = float(
+            _lookup(self.config, "collect_timeout", default=240) or 240
+        )
         self.endpoint = str(
             _lookup(
                 self.config,
@@ -228,7 +232,19 @@ class ArchiveService:
             ):
                 return self._players
 
-            players = await self._collect()
+            logger.info("[archive] 开始收集榜单数据（force=%s）", force)
+            try:
+                players = await asyncio.wait_for(
+                    self._collect(), timeout=self.collect_timeout
+                )
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "[archive] 收集超时（%.0f 秒），回退旧缓存", self.collect_timeout
+                )
+                fallback = self._load_cache(ignore_ttl=True) or []
+                for player in fallback:
+                    player["stale"] = True
+                return fallback
             live = sum(1 for p in players if p.get("source") == "live")
             logger.info("[archive] 战绩收集完成：%s 人，实时 %s 人", len(players), live)
 

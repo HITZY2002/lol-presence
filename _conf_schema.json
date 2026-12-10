@@ -379,6 +379,12 @@
         "type": "int",
         "default": 12,
         "hint": "1～32；读过的卡会缓存，不重复调用模型。"
+      },
+      "collect_timeout": {
+        "description": "榜单收集超时（秒）",
+        "type": "int",
+        "default": 240,
+        "hint": "超过该时间仍未收集完则回退旧缓存，避免 /lol榜 长时间无响应。"
       }
     }
   },
