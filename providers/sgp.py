@@ -190,7 +190,7 @@ class SgpProvider(MatchProvider):
             "-sS",
             "-k",
             "--max-time",
-            "15",
+            "25",
             "-w",
             "\n%{http_code}",
             url,

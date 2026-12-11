@@ -561,11 +561,55 @@ class LolPresencePlugin(Star):
         return [arg for arg in text.split() if arg.strip()]
 
     async def _group_display_name(self, event: AstrMessageEvent) -> str:
+        """群名：优先 OneBot HTTP（带超时），避免 event.get_group() 卡住整条命令。"""
+        group_id = None
         try:
-            group = await event.get_group()
-            return str(getattr(group, "group_name", "") or "")
+            group_id = event.get_group_id()
         except Exception:  # noqa: BLE001
-            return ""
+            group_id = None
+        if group_id:
+            try:
+                data = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        self._onebot_http,
+                        "get_group_info",
+                        {"group_id": int(group_id)},
+                    ),
+                    timeout=5,
+                )
+                name = str((data or {}).get("group_name") or "").strip()
+                if name:
+                    return name
+            except Exception:  # noqa: BLE001
+                pass
+        # 兼容 unittest / 其它平台：带超时地回退 event.get_group()。
+        try:
+            group = await asyncio.wait_for(event.get_group(), timeout=3)
+            name = str(getattr(group, "group_name", "") or "").strip()
+            if name:
+                return name
+        except Exception:  # noqa: BLE001
+            pass
+        for group in self._known_groups():
+            if not group_id or str(group.get("group_id")) == str(group_id):
+                return str(group.get("name") or "")
+        return "本群"
+
+    def _known_groups(self) -> list[dict]:
+        """从插件 DB 读已知群（带超时保护，失败返回空）。"""
+        if not self.data_dir:
+            return []
+        try:
+            conn = sqlite3.connect(
+                f"file:{(self.data_dir / 'lol_presence.db').as_posix()}?mode=ro",
+                uri=True,
+            )
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute("select group_id from groups where enabled = 1").fetchall()
+            conn.close()
+            return [dict(row) for row in rows]
+        except sqlite3.Error:
+            return []
 
     def _archive_unavailable(self, event: AstrMessageEvent):
         if self.archive is None:
@@ -596,9 +640,14 @@ class LolPresencePlugin(Star):
             yield event.plain_result("还没有可用的战力数据：先让群友 /lol 绑定，并确保客户端在线。")
             return
         try:
-            path = await self.archive.render_rank(
-                players, await self._group_display_name(event)
+            group_name = await self._group_display_name(event)
+            path = await asyncio.wait_for(
+                self.archive.render_rank(players, group_name), timeout=150
             )
+        except asyncio.TimeoutError:
+            logger.warning("[LOL] archive 榜单渲染超时")
+            yield event.plain_result("榜单渲染超时，请稍后重试。")
+            return
         except Exception as exc:  # noqa: BLE001
             logger.warning("[LOL] archive 榜单渲染失败: %s", exc)
             yield event.plain_result("榜单渲染失败，请检查渲染服务后重试。")
