@@ -202,10 +202,19 @@ class ArchiveService:
         self._source = "none"
         self._signature = ""
         self._loaded_signature = ""
+        self._disk_at = 0.0
         self._lock = asyncio.Lock()
         self._hex_reader: HexdataReader | None = None
 
     # ---------------- 对外接口 ----------------
+
+    def _cache_ttl(self, players: list[dict]) -> int:
+        # A temporary provider outage should not freeze a stale board for hours.
+        if any(p.get("stale") for p in players) or not any(
+            p.get("source") == "live" for p in players
+        ):
+            return min(300, self.cache_seconds)
+        return self.cache_seconds
 
     async def players(self, force: bool = False) -> list[dict]:
         """收集全部绑定的战力档案。
@@ -214,41 +223,49 @@ class ArchiveService:
         海斗卡挂载 → 评分 / 保底 / 分档 / 称号 → 写缓存。
         非 force 时优先命中内存缓存与磁盘缓存（``cache_seconds`` 内）。
         """
+        bindings = await self._bindings()
+        signature = self._bindings_signature(bindings)
         now = time.time()
         if (
             not force
             and self._players is not None
-            and now - self._loaded_at < self.cache_seconds
+            and signature == self._signature
+            and 0 <= now - self._loaded_at < self._cache_ttl(self._players)
         ):
             return self._players
-        bindings = await self._bindings()
-        signature = self._bindings_signature(bindings)
-        if not force:
+        elif not force and self.cache_seconds > 0 and self._players is None:
             cached = self._load_cache()
-            if cached and self._loaded_signature and (
-                self._loaded_signature != signature
-            ):
+            if cached and self._loaded_signature != signature:
                 logger.info("[archive] 绑定有变化，忽略旧榜单缓存，重新收集")
                 cached = None
             if cached:
+                self._score_roster(cached)
                 self._players = cached
-                self._loaded_at = time.time()
+                self._loaded_at = self._disk_at
                 self._source = "cache"
                 self._signature = signature
                 logger.info("[archive] 命中磁盘缓存：%s 人", len(cached))
                 return cached
 
         async with self._lock:
+            if not bindings:
+                self._players = []
+                self._signature = ""
+                self._source = "empty"
+                self._loaded_at = time.time()
+                return []
             # 并发请求二次检查：别人刚拉完就不要再拉一遍
             if (
                 not force
                 and self._players is not None
-                and time.time() - self._loaded_at < 300
+                and self._signature == signature
+                and 0
+                <= time.time() - self._loaded_at
+                < min(300, self._cache_ttl(self._players))
             ):
                 return self._players
 
             logger.info("[archive] 开始收集榜单数据（force=%s）", force)
-            self._signature = signature
             try:
                 players = await asyncio.wait_for(
                     self._collect(bindings), timeout=self.collect_timeout
@@ -258,8 +275,11 @@ class ArchiveService:
                     "[archive] 收集超时（%.0f 秒），回退旧缓存", self.collect_timeout
                 )
                 fallback = self._load_cache(ignore_ttl=True) or []
+                if self._loaded_signature != signature:
+                    return []
                 for player in fallback:
                     player["stale"] = True
+                self._score_roster(fallback)
                 return fallback
             live = sum(
                 1 for p in players if p.get("source") == "live" and not p.get("stale")
@@ -268,44 +288,89 @@ class ArchiveService:
 
             # 一条实时战绩都没抓到：优先返回上一次抓到过实时数据的缓存，
             # 别让用户看到空战绩（源插件同款回退逻辑）。
-            cached_live = [
-                p
-                for p in (self._load_cache(ignore_ttl=True) or [])
-                if p.get("source") == "live"
-            ]
-            if live == 0 and cached_live:
+            cached_live = (self._load_cache(ignore_ttl=True) or []) if live==0 else []
+            if any(p.get("source")=="live" for p in cached_live) and self._loaded_signature == signature:
                 logger.warning(
                     "[archive] 实时战绩为 0，回退到旧缓存 %s 人", len(cached_live)
                 )
                 for player in cached_live:
                     player["stale"] = True
+                self._score_roster(cached_live)
                 self._players = cached_live
+                self._signature = signature
                 self._loaded_at = time.time()
                 self._source = "stale"
                 return cached_live
 
-            players.sort(key=lambda p: p.get("rank_no", 999))
+            players.sort(key=lambda p: p.get("rank_no") or 999999)
             self._players = players
+            self._signature = signature
             self._loaded_at = time.time()
             self._source = "live" if live else "empty"
             self._save_cache()
             return players
 
+    def group_view(self, players: list[dict], members: dict[str, str]) -> list[dict]:
+        """Compute rankings and labels for one verified membership snapshot.
+
+        Args:
+            players: Shared match cache. Never mutated by this method.
+            members: Platform IDs and current display names for this group.
+
+        Returns:
+            Group-local scores, tier boundaries, titles, and teammate aliases.
+        """
+        scoped = []
+        for row in players:
+            qq = str(row.get("qq", ""))
+            if qq not in members:
+                continue
+            player = dict(row)
+            player["qq_name"] = members[qq] or player.get("game_name") or ""
+            player["teammates"] = [
+                {**item, "name": members[str(item["qq"])] or "群友"}
+                for item in row.get("teammates") or []
+                if str(item.get("qq", "")) in members
+            ]
+            scoped.append(player)
+        self._score_roster(scoped)
+        return scoped
+
+    def _score_roster(self,players:list[dict])->None:
+        """Calculate percentiles only for players with real samples, including old caches."""
+        eligible=[p for p in players if stats.can_rank(p)]
+        for p in players:
+            p.pop("score_bonus",None)
+        stats.assign_scores(eligible,mode=self.score_mode,adjust=self.adjust)
+        stats.apply_floors(eligible,self.floors)
+        stats.assign_tiers(players)
+        players.sort(key=lambda p:p.get("rank_no") or 999999)
+        for player in eligible:
+            player["titles"]=stats.make_titles(player,eligible)
+
     async def render_card(
-        self, player: dict, group_name: str = "", theme: str | None = None
+        self,
+        player: dict,
+        group_name: str = "",
+        theme: str | None = None,
+        *,
+        peers: list[dict] | None = None,
     ) -> str:
         """渲染单人战力卡，返回本地图片路径。"""
-        context = presentation.card_context(
-            player,
+        # Presence is independent of the six-hour match snapshot.
+        current = self._presence_map().get(player.get("puuid"))
+        context = await asyncio.to_thread(
+            presentation.card_context,
+            {**player, "presence": current or {}},
             group_name,
-            peers=self._players or [player],
+            peers=peers or self._players or [player],
             width=self.viewport_width,
             theme_name=theme or self.theme_name,
             champions=getattr(self.host, "champions", None),
             max_games=self.max_games,
             mascot_dir=self.mascot_dir,
         )
-        html = render.render_html("lol_card.html", context)
+        html = await asyncio.to_thread(render.render_html, "lol_card.html", context)
         return await render.render_to_file(
             self.endpoint, self.token, html, width=context["width"], scale_level="ultra"
         )
@@ -319,16 +384,25 @@ class ArchiveService:
             theme: 可选主题名（ionia/demacia/darksouls/ai_moe/arcane/
                 horseracing/vct/random），不传则用配置里的默认主题。
         """
-        context = rank_view.build_rank_context(
+        context = await asyncio.to_thread(
+            rank_view.build_rank_context,
             players,
             group_name,
             theme_name=theme or self.theme_name,
             max_games=self.max_games,
             mascot_dir=self.mascot_dir,
         )
-        html = render.render_html("lol_rank.html", context)
+        html = await asyncio.to_thread(render.render_html, "lol_rank.html", context)
         return await render.render_to_file(
-            self.endpoint, self.token, html, width=context["width"], scale_level="ultra"
+            self.endpoint,
+            self.token,
+            html,
+            width=context["width"],
+            scale_level="ultra"
+            if len(players) <= 82
+            else "high"
+            if len(players) <= 150
+            else "normal",
         )
 
     def status(self) -> dict:
@@ -362,7 +436,7 @@ class ArchiveService:
         semaphore = asyncio.Semaphore(self.collect_concurrency)
         # 上一次成功抓到的玩家数据：某个玩家这次抓失败时直接复用它，别让整栏变 0。
         previous = {
-            player.get("puuid"): player
+            (str(player.get("qq")), player.get("puuid")): player
             for player in (self._load_cache(ignore_ttl=True) or [])
             if player.get("puuid") and (player.get("games") or 0) > 0
         }
@@ -392,7 +466,7 @@ class ArchiveService:
         players = []
         reused = 0
         for binding, matches, rank in rows:
-            prev = previous.get(binding["puuid"])
+            prev = previous.get((str(binding["qq"]), binding["puuid"]))
             if not matches and prev:
                 cached = copy.deepcopy(prev)
                 cached["stale"] = True
@@ -415,13 +489,8 @@ class ArchiveService:
 
         await self._attach_hexdata(players, bindings)
         stats.apply_hex_rank_fallback(players)
-        stats.assign_scores(players, mode=self.score_mode, adjust=self.adjust)
-        stats.apply_floors(players, self.floors)
-        stats.assign_tiers(players)
-        for player in players:
-            player["titles"] = stats.make_titles(player, players)
+        self._score_roster(players)
         return players
-
 
     @staticmethod
     def _bindings_signature(bindings: list[dict]) -> str:
@@ -526,6 +595,14 @@ class ArchiveService:
 
     def _presence_map(self) -> dict[str, dict]:
         """把宿主 PresenceService 的快照压成 ``puuid -> {state, ...}``。"""
+        if hasattr(self.host, "provider"):
+            provider = self.host.provider
+            if (
+                not provider
+                or not provider.running
+                or not getattr(provider, "roster_ready", True)
+            ):
+                return {}
         service = getattr(self.host, "presence", None)
         if service is None:
             return {}
@@ -600,17 +677,23 @@ class ArchiveService:
             return None
         if not isinstance(payload, dict):
             return None
-        if (
-            not ignore_ttl
-            and self.cache_seconds > 0
-            and time.time() - float(payload.get("at") or 0) > self.cache_seconds
-        ):
+        try:
+            at = float(payload.get("at") or 0)
+            schema = int(payload.get("schema") or 0)
+        except (ValueError, TypeError, OverflowError):
             return None
-        if int(payload.get("schema") or 0) < CACHE_SCHEMA:
+        if schema != CACHE_SCHEMA:
             return None
         players = payload.get("players")
-        if isinstance(players, list) and players:
-            self._loaded_signature = str(payload.get("bindings") or "")
+        if (
+            isinstance(players, list)
+            and players
+            and all(isinstance(p, dict) for p in players)
+        ):
+            if not ignore_ttl and not 0 <= time.time() - at < self._cache_ttl(players):
+                return None
+            self._loaded_signature = self._bindings_signature(players)
+            self._disk_at = at
             return players
         return None
 
@@ -618,7 +701,9 @@ class ArchiveService:
         players = self._players or []
         if (
             players
-            and not any(p.get("source") == "live" for p in players)
+            and not any(
+                p.get("source") == "live" and not p.get("stale") for p in players
+            )
             and self.cache_path.exists()
         ):
             logger.warning("[archive] 本次没抓到实时战绩，保留旧缓存不覆盖")
@@ -627,11 +712,11 @@ class ArchiveService:
             self.cache_path.write_text(
                 json.dumps(
                     {
-                    "schema": CACHE_SCHEMA,
-                    "at": time.time(),
-                    "players": players,
-                    "bindings": self._signature,
-                },
+                        "schema": CACHE_SCHEMA,
+                        "at": time.time(),
+                        "players": players,
+                        "bindings": self._signature,
+                    },
                     ensure_ascii=False,
                 ),
                 encoding="utf-8",

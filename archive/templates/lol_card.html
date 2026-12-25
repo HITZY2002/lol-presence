@@ -3,81 +3,73 @@
 <head>
 <meta charset="utf-8">
 <title>LOL 个人战力档案</title>
-<style>:root { {{ theme.vars_css|safe }} --width: {{ width }}px; }</style>
-<style>{% include "card.css" %}</style>
+<style>:root { {{ theme.vars_css|safe }} --width: {{ width }}px;
+{% if laurel %}--laurel:url("{{ laurel }}");{% endif %} }</style>
+<style>{% include "rank/base.css" %}{% include "rank/themes.css" %}{% include "card.css" %}</style>
 </head>
 {% macro heading(title, code) %}
 <h2><span>{{ title }}</span><small>{{ code }}</small></h2>
 {% endmacro %}
 <body>
-<main class="dossier">
+<main class="dossier" data-tier="{{ tier.key }}">
   <header class="banner{% if cover_url %} with-cover{% endif %}">
-    {% if cover_url %}<img class="cover-art" src="{{ cover_url }}" alt="" aria-hidden="true">{% endif %}
-    <div class="hero">
-      <div class="folio"><b>{{ theme.code }}</b><span>{{ theme.label }}</span></div>
-      <div class="issue">个人战力档案 <span>PLAYER DOSSIER</span></div>
-      <div class="identity">
-        <span class="portrait" aria-hidden="true">
-          <b>{{ (qq_name or player.game_name or '召唤师')[0] }}</b>
-          {% if avatar_url %}<img src="{{ avatar_url }}" alt="" data-optional-image>{% endif %}
+    {% if cover_url and (theme.key != 'ai_moe' or use_crew) %}<img class="cover-art" src="{{ cover_url }}" alt="">{% endif %}
+    <div class="folio"><b>{{ theme.code }}</b><span>个人战力档案</span></div>
+    <div class="identity">
+      <div class="portrait{% if laurel %} crowned place-{{ player.rank_no }}{% endif %}">
+        <span class="ava"><b>{{ (qq_name or player.game_name or '召唤师')[0] }}</b>
+          {% if avatar_url %}<img class="avatar" src="{{ avatar_url }}" alt="" data-optional-image>{% endif %}
         </span>
-        <div>
-          <h1>{{ player.game_name or qq_name or '召唤师' }}{% if player.tag %}<small>#{{ player.tag }}</small>{% endif %}</h1>
-          <p>{{ group_name }}{% if qq_name and qq_name != player.game_name %} · {{ qq_name }}{% endif %}{% if presence_text %} · {{ presence_text }}{% endif %}</p>
-        </div>
       </div>
-      {% if player.titles %}
-      <div class="chips">{% for title in player.titles %}<span>{{ title }}</span>{% endfor %}</div>
-      {% endif %}
+      <div class="handle">
+        <h1><span>{{ player.game_name or qq_name or '召唤师' }}</span>{% if player.tag %}<small>#{{ player.tag }}</small>{% endif %}</h1>
+        <p>{{ group_name }}{% if qq_name and qq_name != player.game_name %} · {{ qq_name }}{% endif %}</p>
+      </div>
+    </div>
+    <div class="tags">
+      {% if presence_text %}<b>{{ presence_text }}</b>{% endif %}
+      {% for title in (player.titles or [])[:3] %}<span>{{ title }}</span>{% endfor %}
     </div>
     {% if mascot %}
-    <aside class="mascot" data-mascot="{{ mascot.key }}" data-source="{{ mascot.source }}" aria-label="{{ mascot.label }}">
+    <aside class="mascot" data-mascot="{{ mascot.key }}" data-source="{{ mascot.source }}">
       <span class="mascot-vector"{% if mascot.img %} hidden{% endif %}>{{ mascot.svg|replace('{id}', 'card')|safe }}</span>
       {% if mascot.img %}<img src="{{ mascot.img }}" alt="">{% endif %}
-      <span class="mascot-label">{{ mascot.label }}</span>
-    </aside>
+    </aside><span class="mascot-label">{{ mascot.label }}</span>
     {% endif %}
-    <aside class="power" data-tier="{{ tier.key }}">
-      {% set score = player.get('score') %}
-      <span>综合战力 <small>/ 100</small></span>
-      <strong>{{ score if score is not none else "—" }}</strong>
-      <i class="track"><b style="width:{{ score|float }}%"></b></i>
-      <span class="tier">{{ tier.key }} · {{ tier.name }}</span>
-      <small>{% if player.rank_no and player.rank_total %}榜内第 {{ player.rank_no }} 名 / {{ player.rank_total }} 人{% else %}暂无榜内名次{% endif %}</small>
-    </aside>
   </header>
-  <div class="scope">
-    <b>{{ source_label }}</b>
-    <span>实际 {{ player.games or 0 }} 局 · 取样上限 {{ sample_limit }} 局</span>
-    {% if player.stale %}<strong>实时战绩暂不可用 · 上次缓存</strong>{% endif %}
-  </div>
-
-  <section class="stats" aria-label="关键数据">
-    <div class="metric"><span>胜率</span><strong>{{ (player.winrate ~ '%') if has_games else "—" }}</strong>
+  <section class="rating">
+    <div class="power-value">
+      <strong>{{ player.score if player.score is defined and player.score is not none else '—' }}</strong>
+      <div><b>综合战力</b><small>{{ (tier.key ~ ' · ' ~ tier.name) if eligible else '待定' }}</small></div>
+    </div>
+    <div class="place-no">{% if player.rank_no and player.rank_total %}<em>#{{ player.rank_no }}</em><div><b>群内排名</b><small>共 {{ player.rank_total }} 人</small></div>{% else %}暂无榜内名次{% endif %}</div>
+    <div class="sample"><b>{% if player.stale %}上次缓存 · {% endif %}{{ source_label }}</b><small>实际 {{ player.games or 0 }} 局 · 取样上限 {{ sample_limit }} 局</small></div>
+  </section>
+  <section class="metrics">
+    <div><span>胜率</span><strong>{{ (player.winrate ~ '%') if has_games and player.winrate is number else "—" }}</strong>
       <small>{% if has_games %}{{ player.wins }} 胜 / {{ player.losses }} 负{% else %}无对局明细{% endif %}</small></div>
-    <div class="metric"><span>场均 KDA</span><strong>{{ player.kda if has_games else "—" }}</strong>
+    <div><span>综合 KDA</span><strong>{{ player.kda if has_games and player.kda is number else "—" }}</strong>
       <small>{% if has_games %}{{ player.kills }} / {{ player.deaths }} / {{ player.assists }}{% else %}无对局明细{% endif %}</small></div>
-    <div class="metric rank"><span>段位{% if player.rank_fallback %} · 海斗折合{% endif %}</span><strong>{{ rank.main }}</strong>
+    <div><span>段位{% if player.rank_fallback %} · 海斗折合{% endif %}</span><strong>{{ rank.main }}</strong>
       <small>{{ rank.sub if rank.sub != '--' else '—' }}</small></div>
     {% set hex_score = (player.hexdata or {}).get('score') %}
-    <div class="metric"><span>海斗隐藏分</span><strong>{{ hex_score if hex_score is not none and hex_score != '' else "—" }}</strong>
+    <div><span>海斗隐藏分</span><strong>{{ hex_score if hex_score is not none and hex_score != '' else "—" }}</strong>
       <small>{{ '海斗查分卡' if player.hexdata else '暂无查分卡' }}</small></div>
   </section>
-  {% if player.queues %}<div class="queues" aria-label="对局模式">{% for queue, count in player.queues %}<span>{{ queue }} <b>{{ count }}</b></span>{% endfor %}</div>{% endif %}
-
+  {% if player.queues %}<div class="queues">{% for queue, count in player.queues %}<span>{{ queue }} <b>{{ count }} 局</b></span>{% endfor %}</div>{% endif %}
   <div class="analysis-grid">
     <section class="panel breakdown">
-      {{ heading('战力拆解', '01 / POWER') }}
+      {{ heading('战力构成', '01  ·  SCORE') }}
       <div class="dim-list">
         {% for d in player.dims %}
         <div class="dim{% if d.missing %} missing{% endif %}">
           <div><b>{{ d.k }}</b><small>权重 {{ (d.w * 100)|round|int if d.w is defined else "—" }}{% if d.w is defined %}%{% endif %}</small>
-            <span>{{ '缺数据 · 按 50' if d.missing else (d.pct|int ~ ' / 100') }}</span></div>
+            <span>{{ '缺项按 50' if d.missing else (d.pct|round(1) ~ ' / 100') }}</span></div>
           <i class="track"><b style="width:{{ d.pct|float }}%"></b></i>
         </div>
         {% else %}<p class="empty">暂无战力拆解</p>{% endfor %}
       </div>
-      <p class="note">数据完整度 {{ player.data_coverage or 0 }}/{{ player.data_total or 4 }} · 维度分为群内百分位</p>
+      <p class="note">按群内百分位计算{% if not player.hexdata %} · 海斗缺分按 0 排序{% endif %}</p>
     </section>
     <section class="panel radar">
       {{ heading('能力雷达', '02 / RADAR') }}
@@ -93,18 +85,24 @@
         </svg>
         <dl>{% for d in radar.dims %}<div><dt>{{ d.label }}</dt><dd>{{ d.value }}</dd></div>{% endfor %}</dl>
       </div>
-      <p class="note">不含海斗隐藏分 · 缺项不计入均值{% if radar.avg_poly %} · 虚线为其他群友均值{% endif %}</p>
+      <p class="note">缺项不计入均值{% if radar.avg_poly %} · 虚线为其他群友均值{% endif %}</p>
     </section>
   </div>
 
   <section class="panel">
     {{ heading(('近 ' ~ recent|length ~ ' 局战绩') if recent else '近期战绩', '03 / MATCH LOG') }}
-    {% if recent %}<div class="matches" aria-label="从新到旧">
+    {% if recent %}
+    <div class="form">
+      <div><b>{{ recent_wins }} 胜</b> / {{ recent_losses }} 负</div>
+      <div class="sequence">{% for m in recent %}<span class="{{ 'win' if m.win else 'lose' }}">{{ '胜' if m.win else '负' }}</span>{% endfor %}</div>
+      <div>{% if streak >= 2 %}{{ streak }} 连{{ '胜' if recent[0].win else '败' }}{% else %}最新在左{% endif %}</div>
+    </div>
+    <div class="matches" aria-label="从新到旧">
       {% for m in recent %}
       <article class="match {{ 'win' if m.win else 'lose' }}">
-        <b>{{ '胜' if m.win else '负' }}</b>
+        <b>{{ '%02d'|format(loop.index) }}</b>
         <div><strong>{{ m.name }}</strong><small>{{ m.queue or '未知模式' }}</small></div>
-        <span>{{ m.kda }}</span>
+        <span>{{ m.kda|replace('/',' / ') }}</span>
       </article>
       {% endfor %}
     </div>{% else %}<p class="empty">暂无可展示的对局明细</p>{% endif %}
@@ -143,13 +141,13 @@
     <section class="panel">
       {{ heading('活跃时段', '07 / ACTIVITY') }}
       {% if hours|selectattr('count')|list %}
-      <div class="bars" aria-label="00:00 至 23:00 的对局数">{% for b in hours %}<i><b style="height:{{ b.pct }}%"></b></i>{% endfor %}</div>
+      <div class="peak">对局高峰 <b>{{ peak_hour }}</b> 时段</div><div class="bars" aria-label="00:00 至 23:00 的对局数">{% for b in hours %}<i><b style="height:{{ b.pct }}%"></b></i>{% endfor %}</div>
       <div class="hourline"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div>
       <p class="note">样本最早 {{ first_play }} · 最近 {{ last_play }}</p>
       {% else %}<p class="empty">暂无可展示的时段记录</p>{% endif %}
     </section>
   </div>
-  <footer><span>LOL 战绩 · 段位 · 海斗查分卡</span><span>{{ generated_text }}</span></footer>
+  <footer><span>{{ theme.label }}　 /lol榜</span><span>{{ generated_text }}</span></footer>
 </main>
 {% include "image_fallback.html" %}
 </body>

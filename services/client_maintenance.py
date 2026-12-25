@@ -1,19 +1,4 @@
-"""客户端保活与自动更新（观察号）。
-
-国服客户端由 TCLS（WeGame / 英雄联盟启动器）负责下载与更新：游戏版本更新后，
-旧客户端会一直卡在「需要更新 / 正在更新」，lockfile 为空、LCU 不可用，presence
-也连不上。以前需要人工退出客户端 → 启动器更新 → 重新登录；本模块把这一步
-自动化：
-
-* **自动启动**：客户端与启动器都不在时拉起 TCLS 启动器；
-* **自动重启**：核心进程在但 LCU 长时间不可用（卡死 / 更新卡住）时重启；
-* **自动更新**：检测到版本不一致或 lcu patch 处于更新态时，关闭旧客户端，
-  让启动器接管更新，更新完成后重新拉起客户端；
-* **状态可查**：状态写入 ``client_state.json``，供 ``/lol状态`` 展示。
-
-所有外部动作（进程探测 / 启动 / 杀进程）都通过可替换的 ``ops`` 注入，
-方便单测；默认实现见 :mod:`services.lol_client_ops`。
-"""
+"""Observe the local client and recover via the official launcher."""
 
 from __future__ import annotations
 
@@ -21,47 +6,46 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 logger = logging.getLogger("lol_presence.client")
-
-STUCK_CHECK_SECONDS = 1800  # 同一状态持续多久后允许干预（防抖）
 LAUNCH_COOLDOWN_SECONDS = 1800
-RESTART_COOLDOWN_SECONDS = 1800
-UPDATE_COOLDOWN_SECONDS = 3600
+RECOVERY_WINDOW = 6 * 3600
+LABELS = {
+    "launch": "拉起游戏启动器",
+    "restart": "重启失联客户端",
+    "patch": "交由启动器检查更新",
+    "update": "开始更新",
+    "resume": "继续更新",
+    "login": "使用启动器快捷登录",
+    "start": "启动英雄联盟",
+}
 
 
 @dataclass
 class MaintenanceState:
-    """Persisted, credential-free view of the observe client."""
+    """Public status. The action journal never includes account or process data."""
 
     checked_at: float = 0.0
-    phase: str = "unknown"  # unknown/offline/lcu_online/updating/waiting_login/stuck
+    phase: str = "unknown"
     healthy: bool = False
     game_version: str = ""
+    launcher_build: str = ""
     patch_version: str = ""
     patch_percent: float | None = None
     needs_update: bool = False
     reason: str = ""
     actions: list[str] = field(default_factory=list)
+    next_attempt: float = 0.0
+    last_online: float = 0.0
 
     def to_dict(self) -> dict:
-        return {
-            "checked_at": self.checked_at,
-            "phase": self.phase,
-            "healthy": self.healthy,
-            "game_version": self.game_version,
-            "patch_version": self.patch_version,
-            "patch_percent": self.patch_percent,
-            "needs_update": self.needs_update,
-            "reason": self.reason,
-            "actions": self.actions[-20:],
-        }
+        return asdict(self)
 
 
 class ClientMaintenance:
-    """Automate observe-client start / restart / update cycles."""
+    """Serialize recovery and re-verify the outcome on the next observation."""
 
     def __init__(
         self,
@@ -69,19 +53,22 @@ class ClientMaintenance:
         config: dict,
         ops,
         *,
+        get_client=lambda: None,
         presence_healthy=lambda: False,
     ):
-        self.data_dir = Path(data_dir)
-        self.state_file = self.data_dir / "client_state.json"
+        self.state_file = Path(data_dir) / "client_state.json"
         self.config = config or {}
         self.ops = ops
-        # 注入式探针：presence provider 连上即视为客户端在线（国服 lockfile 常为空）。
+        self.get_client = get_client
         self.presence_healthy = presence_healthy
         self.enabled = bool(self.config.get("enabled", False))
         self.auto_start = bool(self.config.get("auto_start", True))
         self.auto_restart = bool(self.config.get("auto_restart", True))
         self.auto_update = bool(self.config.get("auto_update", True))
-        self.check_interval = max(30, int(self.config.get("check_interval_seconds", 60) or 60))
+        self.auto_login = bool(self.config.get("auto_login", True))
+        self.check_interval = max(
+            30, min(600, int(self.config.get("check_interval_seconds", 60) or 60))
+        )
         self.restart_after_minutes = max(
             5, int(self.config.get("restart_after_minutes", 15) or 15)
         )
@@ -94,17 +81,49 @@ class ClientMaintenance:
         self.update_cooldown = max(
             900, int(self.config.get("update_cooldown_minutes", 60) or 60) * 60
         )
-        self._state = MaintenanceState()
-        self._last_version = ""
-        self._unhealthy_since = 0.0
-        self._last_launch = 0.0
-        self._last_restart = 0.0
-        self._last_update = 0.0
-        self._updating_since = 0.0
-        self._waiting_since = 0.0
+        self._lock = asyncio.Lock()
         self._closed = False
-
-    # ---------- 状态 ----------
+        self._unhealthy_since = 0.0
+        self._last_progress = 0.0
+        self._progress = None
+        self._mismatch_since = 0.0
+        self._last_busy = 0.0
+        self._waiting_since = 0.0
+        self._ready_since = 0.0
+        self._state = MaintenanceState()
+        previous = self.load_cached_state()
+        self._last_version = str(
+            previous.get("last_running_version") or previous.get("game_version") or ""
+        )[:48]
+        self._last_build = str(previous.get("launcher_build") or "")[:24]
+        self._client_identity = None
+        self._pending_version = ""
+        self._last_window_check = 0.0
+        self._last_window_result = "none"
+        self._state.actions = (
+            [s for s in (previous.get("actions") or []) if isinstance(s, str)][-20:]
+            if isinstance(previous.get("actions"), list)
+            else []
+        )
+        self._attempts: dict[str, list[float]] = {}
+        now = time.time()
+        history = previous.get("attempts")
+        if isinstance(history, dict):
+            for key, items in history.items():
+                if key in LABELS and isinstance(items, list):
+                    self._attempts[key] = [
+                        t
+                        for t in items
+                        if isinstance(t, (float, int))
+                        and 0 <= now - t < RECOVERY_WINDOW
+                    ][-3:]
+        for key in ("last_online", "last_busy"):
+            value = previous.get(key, 0)
+            if isinstance(value, (float, int)) and 0 < value <= now:
+                if key == "last_online":
+                    self._state.last_online = value
+                else:
+                    self._last_busy = value
 
     @property
     def state(self) -> MaintenanceState:
@@ -112,177 +131,424 @@ class ClientMaintenance:
 
     def load_cached_state(self) -> dict:
         try:
-            return json.loads(self.state_file.read_text(encoding="utf-8"))
+            data = json.loads(self.state_file.read_text(encoding="utf-8-sig"))
+            return data if isinstance(data, dict) else {}
         except (OSError, ValueError):
             return {}
 
     def _persist(self) -> None:
+        tmp = self.state_file.with_suffix(".json.tmp")
         try:
-            self.state_file.write_text(
-                json.dumps(self._state.to_dict(), ensure_ascii=False), encoding="utf-8"
+            data = self._state.to_dict()
+            data.update(
+                attempts=self._attempts,
+                last_busy=self._last_busy,
+                last_running_version=self._last_version,
             )
-        except OSError:
-            pass
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(self.state_file)
+        except OSError as exc:
+            logger.warning(
+                "[LOL] Cannot persist maintenance state: %s", type(exc).__name__
+            )
 
     def _record(self, action: str) -> None:
-        self._state.actions.append(f"{time.strftime('%m-%d %H:%M')} {action}")
-        logger.info("[LOL] 客户端维护：%s", action)
+        self._state.actions = (
+            self._state.actions + [f"{time.strftime('%m-%d %H:%M')} {action}"]
+        )[-20:]
 
-    # ---------- 单轮检查 ----------
+    async def observe(self) -> dict:
+        """Collect live status without ever triggering a launch or retry."""
+        status = await asyncio.to_thread(self.ops.client_status)
+        client = self.get_client()
+        if client is not None:
+            status = await self.ops.enrich_status(status, client)
+        return status
 
     async def tick(self) -> MaintenanceState:
-        """Run one maintenance cycle and return the resulting state."""
-        status = await asyncio.to_thread(self.ops.client_status)
-        state = self._state
-        state.checked_at = time.time()
-        process = status.get("process") or {}
-        patch = status.get("patch") or {}
-        lockfile_ok = bool((status.get("lockfile") or {}).get("valid"))
-        lcu_online = bool((status.get("lcu") or {}).get("online"))
-        presence_ok = bool(self.presence_healthy()) if not self._closed else False
-        healthy = lcu_online or presence_ok
-        state.healthy = healthy
-        state.game_version = str(status.get("game_version") or "")
-        state.patch_version = str(patch.get("version") or "") or str(
-            status.get("game_version") or ""
-        )
-        state.patch_percent = patch.get("percent")
-        state.needs_update = bool(status.get("needs_update"))
-        launcher = bool(process.get("launcher"))
-        now = time.time()
-
-        if healthy and not state.needs_update:
-            state.phase = "lcu_online"
-            state.reason = "客户端在线"
-            self._waiting_since = 0.0
-            if state.game_version and state.game_version != self._last_version:
-                if self._last_version:
-                    self._record(f"客户端版本更新：{self._last_version} → {state.game_version}")
-                self._last_version = state.game_version
-            self._unhealthy_since = 0.0
-            self._updating_since = 0.0
-            self._persist()
-            return state
-
-        if not healthy:
-            if not self._unhealthy_since:
-                self._unhealthy_since = now
-
-        if patch.get("is_updating"):
-            state.phase = "updating"
-            state.reason = f"客户端更新中 {patch.get('percent') or '?'}%"
-            if not self._updating_since:
-                self._updating_since = now
-            # 更新卡太久/暂停：重启启动器让它继续
-            stalled = bool(patch.get("is_paused")) or (
-                self._updating_since
-                and now - self._updating_since > self.update_timeout_minutes * 60
+        """Run at most one launcher action per check, never from a status query."""
+        async with self._lock:
+            if self._closed or not self.enabled:
+                return self._state
+            try:
+                status = await self.observe()
+            except Exception as exc:
+                self._state.phase = "error"
+                self._state.healthy = False
+                self._state.checked_at = time.time()
+                self._state.reason = "暂时无法读取客户端，已暂停自动操作"
+                self._persist()
+                logger.warning("[LOL] Cannot inspect client: %s", type(exc).__name__)
+                return self._state
+            if self._closed:
+                return self._state
+            now = time.time()
+            proc = status.get("process") or {}
+            patch = status.get("patch") or {}
+            lcu = status.get("lcu") or {}
+            old = self._state
+            self._state = MaintenanceState(
+                checked_at=now,
+                healthy=bool(
+                    lcu.get("online")
+                    or (not lcu.get("login") and self.presence_healthy())
+                ),
+                launcher_build=status.get("launcher_build") or self._last_build,
+                game_version=str(status.get("game_version") or ""),
+                patch_version=str(patch.get("version") or ""),
+                patch_percent=patch.get("percent"),
+                needs_update=bool(status.get("needs_update")),
+                actions=old.actions,
+                last_online=old.last_online,
             )
+            try:
+                await self._decide(status, proc, patch, lcu, now)
+            except Exception as exc:
+                self._state.phase = "error"
+                self._state.reason = "巡检异常，已保留现场，下轮重新检查"
+                logger.warning("[LOL] Maintenance failed: %s", type(exc).__name__)
+            finally:
+                self._persist()
+            return self._state
+
+    async def _decide(self, status, proc, patch, lcu, now):
+        """Prioritize game safety and live downloads before any recovery action."""
+        state = self._state
+        phase = status.get("phase") or ""
+        identity = tuple(proc.get("client_pids") or [])
+        if identity != self._client_identity:
+            self._unhealthy_since = 0
+            self._mismatch_since = 0
+            self._client_identity = identity
+            self._last_window_result = "none"
+            self._last_window_check = 0
+        if state.healthy:
+            self._unhealthy_since = 0
+            self._waiting_since = 0
+            state.last_online = now
             if (
-                stalled
-                and self.auto_update
-                and now - self._last_update > self.update_cooldown
+                self._last_version
+                and state.game_version
+                and self._last_version != state.game_version
             ):
-                self._last_update = now
-                await self._run_update(restart_launcher=True)
-                self._record("更新疑似卡住，已重启启动器")
-                state.phase = "updating"
-                state.reason = "更新疑似卡住，已重启启动器"
-            self._persist()
-            return state
-
-        if state.needs_update and self.auto_update:
-            state.phase = "updating"
-            state.reason = "检测到版本不一致，开始自动更新"
-            if now - self._last_update > self.update_cooldown:
-                self._last_update = now
-                await self._run_update(restart_launcher=False)
-                self._record("关闭旧客户端并交给启动器更新")
-                self._updating_since = now
-            self._persist()
-            return state
-
-        stuck = (
-            self._unhealthy_since
-            and now - self._unhealthy_since > self.restart_after_minutes * 60
-        )
-        if stuck and process.get("league_client") and not lockfile_ok:
-            state.phase = "stuck"
-            state.reason = "客户端进程在但 LCU 长时间不可用"
-            if self.auto_restart and now - self._last_restart > self.restart_cooldown:
-                self._last_restart = now
-                self._last_launch = now
-                await asyncio.to_thread(self.ops.restart_client)
-                self._record("检测到卡死，已重启客户端（会触发启动器更新）")
-                state.phase = "restarting"
-            elif self.auto_update and now - self._last_update > self.update_cooldown:
-                self._last_update = now
-                await self._run_update(restart_launcher=True)
-                state.phase = "updating"
-                state.reason = "卡死且重启冷却中，改走启动器更新"
-            self._persist()
-            return state
-
-        if launcher:
-            state.phase = "waiting_login"
-            state.reason = "启动器已打开，等待登录/更新（不重复拉起）"
-            if not self._waiting_since:
-                self._waiting_since = now
-            elif now - self._waiting_since > self.update_timeout_minutes * 60:
-                # 启动器开了很久但客户端始终没起来：重试一次拉起（不杀 WeGame）。
-                self._last_launch = now
-                launched = await asyncio.to_thread(self.ops.launch_client)
+                self._record(f"客户端版本 {self._last_version} → {state.game_version}")
+            if (
+                self._last_build
+                and state.launcher_build
+                and self._last_build != state.launcher_build
+            ):
                 self._record(
-                    "启动器长时间未拉起客户端，已重试拉起"
-                    if launched
-                    else "启动器长时间未拉起客户端，重试拉起失败"
+                    f"WeGame 游戏包 {self._last_build} → {state.launcher_build}"
                 )
-                self._waiting_since = 0.0
-                state.phase = "starting"
-            self._persist()
-            return state
-
-        if not process.get("league_client"):
-            state.phase = "offline"
-            state.reason = "客户端未运行"
-            if self.auto_start and now - self._last_launch > LAUNCH_COOLDOWN_SECONDS:
-                self._last_launch = now
-                launched = await asyncio.to_thread(self.ops.launch_client)
-                self._record("客户端未运行，已尝试拉起启动器" if launched else "拉起启动器失败")
-                state.phase = "starting"
+            self._last_build = state.launcher_build or self._last_build
+            self._last_version = state.game_version or self._last_version
         else:
+            self._unhealthy_since = self._unhealthy_since or now
+        if proc.get("unknown") or len(proc.get("client_pids", [])) > 1:
             state.phase = "unknown"
-            state.reason = status.get("reason") or "客户端状态未知"
-        self._persist()
-        return state
+            state.reason = "无法确认进程状态，已暂停自动操作"
+            return
+        if proc.get("game") or phase not in {"None", ""}:
+            self._last_busy = now
+            self._mismatch_since = 0
+            state.phase = "protected"
+            state.reason = "组队、匹配或对局中，暂缓维护"
+            return
+        if proc.get("updater") or patch.get("is_updating") or patch.get("is_paused"):
+            self._mismatch_since = 0
+            await self._watch_download(patch, proc, now)
+            return
+        if proc.get("league_client") or proc.get("league_ux") or state.healthy:
+            self._progress = None
+            self._last_progress = 0
+        if (
+            state.healthy
+            and phase == "None"
+            and proc.get("wegame")
+            and self.auto_update
+            and patch.get("checking") is False
+        ):
+            # A disabled in-client patch service delegates this to the game launcher.
+            if now - self._last_window_check >= max(
+                300, self.check_interval
+            ) or self._last_window_result in {"update", "resume", "downloading"}:
+                self._last_window_result = await asyncio.to_thread(
+                    self.ops.launcher_action, "inspect"
+                )
+                self._last_window_check = now
+            if self._last_window_result == "downloading":
+                state.phase = "updating"
+                state.reason = "WeGame 正在下载，请等待安装完成"
+                self._mismatch_since = 0
+                return
+            if self._last_window_result in {"update", "resume"}:
+                state.needs_update = True
+        target = (
+            state.patch_version
+            or status.get("installed_version")
+            or self._last_window_result
+        )
+        if not state.needs_update or target != self._pending_version:
+            self._mismatch_since = 0
+            self._pending_version = target
+        if state.healthy and not state.needs_update:
+            state.phase = "lcu_online"
+            state.reason = "观察号已登录，聊天连接正常"
+            return
+        if now - self._last_busy < 180:
+            state.phase = "protected"
+            state.reason = "刚离开对局，等待客户端稳定"
+            return
+        if state.needs_update:
+            self._mismatch_since = self._mismatch_since or now
+            state.phase = "update_required"
+            state.reason = "检测到更新，等待下一轮复核"
+            if not self.auto_update:
+                state.reason = "需要更新，自动更新未开启"
+                return
+            if now - self._mismatch_since < min(60, self.check_interval):
+                return
+            if proc.get("league_client"):
+                if phase != "None":
+                    state.reason = "需要更新，暂时无法确认空闲状态"
+                    return
+                await self._attempt("patch", proc, now, self.update_cooldown)
+                return
+        if proc.get("league_client") or proc.get("league_ux"):
+            state.phase = "connecting"
+            state.reason = "客户端已启动，正在等待登录和聊天连接"
+            if lcu.get("login") in {
+                "IN_PROGRESS",
+                "PENDING",
+                "LOGGING_IN",
+                "AUTHENTICATING",
+            }:
+                if now - self._unhealthy_since >= self.restart_after_minutes * 60:
+                    state.phase = "manual"
+                    state.reason = "登录长时间未完成，请检查启动器安全验证"
+                return
+            if lcu.get("login") in {
+                "ERROR",
+                "FAILED",
+                "LOGGED_OUT",
+                "DISCONNECTED",
+                "SIGNED_OUT",
+            }:
+                state.phase = "disconnected"
+                state.reason = "QQ 已登录时优先使用 WeGame 快捷登录"
+                if not self.auto_login:
+                    state.phase = "manual"
+                    state.reason = "客户端登录失效，自动登录已关闭"
+                    return
+                if proc.get("wegame") or proc.get("launcher"):
+                    visible = await asyncio.to_thread(
+                        self.ops.launcher_action, "inspect"
+                    )
+                    if visible == "login":
+                        await self._attempt("login", proc, now, 300)
+                        return
+                    if visible in {"manual", "ambiguous"}:
+                        state.phase = "manual"
+                        state.reason = (
+                            "未发现可用的 QQ 快捷登录按钮，请检查 WeGame 登录状态"
+                        )
+                        return
+                state.reason = "未发现 QQ 快捷登录按钮，等待启动器重新连接"
+            if now - self._unhealthy_since >= self.restart_after_minutes * 60:
+                state.phase = "stuck"
+                state.reason = "观察号连接长时间不可用"
+                if self.auto_restart and proc.get("league_client"):
+                    if phase == "" and proc.get("league_ux"):
+                        state.phase = "manual"
+                        state.reason = "无法确认客户端是否空闲，暂缓重启"
+                        return
+                    await self._attempt("restart", proc, now, self.restart_cooldown)
+            return
+        if not self.auto_start and not state.needs_update and not self.auto_update:
+            state.phase = "offline"
+            state.reason = "客户端未运行，自动启动已关闭"
+            return
+        visible = "none"
+        if proc.get("launcher") or proc.get("wegame"):
+            visible = await asyncio.to_thread(self.ops.launcher_action, "inspect")
+        if visible in {"manual", "ambiguous"}:
+            state.phase = "manual"
+            state.reason = "请在官方启动器完成验证或确认账号，完成后自动接管"
+            return
+        if visible == "downloading":
+            await self._watch_download({"is_updating": True}, proc, now)
+            return
+        self._progress = None
+        self._last_progress = 0
+        if visible in {"update", "resume"}:
+            state.phase = "update_required"
+            state.reason = "启动器有待处理的更新"
+            state.needs_update = True
+            if self.auto_update:
+                await self._attempt(
+                    visible,
+                    proc,
+                    now,
+                    self.update_cooldown if visible == "update" else 300,
+                )
+            return
+        if visible in {"login", "start"}:
+            state.phase = "waiting_login"
+            state.reason = "等待启动器登录或启动游戏"
+            if self.auto_start and (visible == "start" or self.auto_login):
+                await self._attempt(visible, proc, now, 300)
+            return
+        if (
+            visible == "unknown"
+            and proc.get("wegame")
+            and not proc.get("launcher")
+            and self.auto_start
+            and not self._attempts.get("launch")
+        ):
+            await self._attempt("launch", proc, now, LAUNCH_COOLDOWN_SECONDS)
+            return
+        if proc.get("launcher") or visible in {"unknown", "busy"}:
+            self._waiting_since = self._waiting_since or now
+            state.phase = "waiting_login"
+            state.reason = "等待启动器完成更新或登录"
+            if now - self._waiting_since >= max(180, self.check_interval * 2):
+                state.phase = "manual"
+                state.reason = "未识别到安全的操作按钮，请在 WeGame 确认登录或更新"
+            return
+        self._waiting_since = 0
+        state.phase = "offline"
+        state.reason = "客户端未运行"
+        if self.auto_start or (state.needs_update and self.auto_update):
+            await self._attempt("launch", proc, now, LAUNCH_COOLDOWN_SECONDS)
 
-    async def _run_update(self, *, restart_launcher: bool) -> None:
-        """Close stale client processes and hand over to the launcher/updater."""
+    async def _watch_download(self, patch, proc, now):
+        """Track the time since the last change, not the total download duration."""
+        state = self._state
+        percent = state.patch_percent
+        marker = (state.patch_version, percent)
+        if marker != self._progress:
+            self._last_progress = now
+            self._progress = marker
+        state.phase = "updating"
+        state.reason = "启动器正在更新" + (
+            f" {percent:g}%" if isinstance(percent, (float, int)) else ""
+        )
+        if (
+            patch.get("is_paused")
+            or now - self._last_progress >= self.update_timeout_minutes * 60
+        ):
+            state.phase = (
+                "update_paused" if patch.get("is_paused") else "update_stalled"
+            )
+            state.reason = (
+                "更新暂停，等待继续"
+                if patch.get("is_paused")
+                else "长时间未获取到新进度，请检查启动器"
+            )
+            if self.auto_update and not (
+                proc.get("league_client") or proc.get("league_ux")
+            ):
+                if (
+                    await asyncio.to_thread(self.ops.launcher_action, "inspect")
+                    == "resume"
+                ):
+                    await self._attempt("resume", proc, now, 300)
+
+    async def _attempt(self, action, proc, now, cooldown):
+        """Reserve cooldown before acting and always re-observe after an attempt."""
+        if self._closed:
+            return
+        state = self._state
+        history = [
+            t for t in self._attempts.get(action, []) if 0 <= now - t < RECOVERY_WINDOW
+        ]
+        if history and (len(history) >= 3 or now - history[-1] < cooldown):
+            state.next_attempt = max(
+                history[-1] + cooldown,
+                history[0] + RECOVERY_WINDOW if len(history) >= 3 else 0,
+            )
+            if len(history) >= 3:
+                state.phase = "manual"
+                state.reason = "已达到恢复次数上限，请检查启动器或等待冷却"
+            else:
+                state.reason = f"{LABELS[action]}冷却中，等待状态变化"
+            return
+        self._attempts[action] = history + [now]
+        self._persist()
+        ok = False
         try:
-            await asyncio.to_thread(self.ops.kill_client)
-            if restart_launcher:
-                await asyncio.to_thread(self.ops.kill_launcher)
-            await asyncio.to_thread(self.ops.ensure_riot_client)
-            await asyncio.to_thread(self.ops.launch_client)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("[LOL] 自动更新动作失败：%s", exc)
+            if action == "launch":
+                ok = await asyncio.to_thread(self.ops.launch_client)
+            elif action in {"restart", "patch"}:
+                client = self.get_client()
+                if client is not None:
+                    try:
+                        phase = await asyncio.wait_for(
+                            client.get("/lol-gameflow/v1/gameflow-phase"), timeout=3
+                        )
+                    except Exception:
+                        phase = None
+                    if phase != "None" and (
+                        phase or proc.get("league_ux") or action == "patch"
+                    ):
+                        self._attempts[action] = history
+                        state.phase = "protected"
+                        state.reason = "无法再次确认空闲状态，暂缓维护"
+                        return
+                elif proc.get("league_ux") or action == "patch":
+                    self._attempts[action] = history
+                    state.phase = "protected"
+                    state.reason = "客户端在巡检期间发生变化，暂缓维护"
+                    return
+                if not self._closed:
+                    ok = await asyncio.to_thread(
+                        self.ops.restart_client, proc.get("client_pids", [])
+                    )
+            else:
+                ok = (
+                    await asyncio.to_thread(self.ops.launcher_action, action)
+                    == "invoked"
+                )
+        except Exception as exc:
+            logger.warning(
+                "[LOL] Recovery action %s failed: %s", action, type(exc).__name__
+            )
+        state.phase = (
+            {
+                "restart": "restarting",
+                "patch": "updating",
+                "update": "updating",
+                "resume": "updating",
+                "launch": "starting",
+                "login": "logging_in",
+                "start": "starting",
+            }[action]
+            if ok
+            else "action_failed"
+        )
+        state.reason = LABELS[action] + (
+            "已请求，等待实际结果" if ok else "未执行成功，请检查启动器或进程权限"
+        )
+        state.next_attempt = now + cooldown
+        if ok and action in {"restart", "patch"}:
+            self._attempts["launch"] = [
+                t for t in self._attempts.get("launch", []) if now - t < RECOVERY_WINDOW
+            ][-2:] + [now]
+            self._unhealthy_since = now
+            state.healthy = False
+        self._record(state.reason)
+        logger.info("[LOL] Recovery action=%s requested=%s", action, ok)
 
     async def run_loop(self) -> None:
-        """Background loop that keeps the observe client alive."""
         if not self.enabled:
             return
-        logger.info(
-            "[LOL] 客户端维护已启用（auto_start=%s auto_restart=%s auto_update=%s）",
-            self.auto_start,
-            self.auto_restart,
-            self.auto_update,
-        )
+        logger.info("[LOL] Maintenance started, interval=%ss", self.check_interval)
         await asyncio.sleep(15)
         while not self._closed:
             try:
                 await self.tick()
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("[LOL] 客户端巡检异常：%s", exc)
+            except Exception as exc:
+                logger.warning("[LOL] Maintenance probe failed: %s", type(exc).__name__)
             await asyncio.sleep(self.check_interval)
 
     async def close(self) -> None:

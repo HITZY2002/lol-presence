@@ -1,320 +1,420 @@
-"""平台相关的 LOL 客户端探测 / 启动 / 更新操作（Windows 国服）。
-
-单独抽出便于单测与在非 Windows 环境导入：所有函数在不支持的系统上安全降级。
-"""
+"""Local League status and official launcher handoff on Windows."""
 
 from __future__ import annotations
 
-import base64
-import json
+import asyncio
 import logging
+import json
+import math
+import os
+import re
 import subprocess
+import sys
 import time
-import urllib.request
 from pathlib import Path
 
 logger = logging.getLogger("lol_presence.client.ops")
-
-_LOCKFILE_DIRS = (
-    r"C:\WeGame\wegame_op\game\TCLS\LeagueClient",
-    r"D:\WeGame\wegame_op\game\TCLS\LeagueClient",
-    r"E:\WeGame\wegame_op\game\TCLS\LeagueClient",
-    r"C:\Riot Games\League of Legends",
-    r"D:\Riot Games\League of Legends",
-)
-
-_LAUNCHER_DIRS = (
-    r"D:\Program Files (x86)\英雄联盟(26)\TCLS",
-    r"C:\Program Files (x86)\英雄联盟\TCLS",
-    r"D:\WeGame\wegame_op\game\TCLS",
-    r"C:\WeGame\wegame_op\game\TCLS",
-    r"E:\WeGame\wegame_op\game\TCLS",
-)
-
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0)
 
 
 def _registry_install_dir() -> str | None:
-    """Read the CN client install path from the per-user registry key."""
+    """Return the game installation registered by the Chinese client."""
     try:
         import winreg
 
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Tencent\LoL") as key:
             value, _ = winreg.QueryValueEx(key, "InstallPath")
             return str(value)
-    except Exception:  # noqa: BLE001
+    except (OSError, ImportError):
         return None
 
 
-def find_lockfile() -> Path | None:
-    """Locate the LeagueClient lockfile (registry first, then common dirs)."""
-    install = _registry_install_dir()
-    if install:
-        candidate = Path(install) / "LeagueClient" / "lockfile"
-        if candidate.exists():
-            return candidate
-    for folder in _LOCKFILE_DIRS:
-        candidate = Path(folder) / "lockfile"
-        if candidate.exists():
-            return candidate
+def _game_root() -> Path | None:
+    """Resolve only existing League installations."""
+    if sys.platform != "win32":
+        return None
+    for folder in (
+        _registry_install_dir(),
+        r"D:\Program Files (x86)\英雄联盟(26)",
+        r"C:\Program Files (x86)\英雄联盟",
+        r"D:\WeGame\wegame_op\game",
+        r"C:\WeGame\wegame_op\game",
+        r"E:\WeGame\wegame_op\game",
+    ):
+        if (
+            folder
+            and Path(folder).is_absolute()
+            and (Path(folder) / "LeagueClient" / "LeagueClient.exe").is_file()
+        ):
+            return Path(folder)
     return None
 
 
-def _parse_lockfile(path: Path) -> dict | None:
-    try:
-        raw = path.read_text(encoding="utf-8", errors="ignore").strip()
-    except OSError:
-        return None
-    if not raw:
-        return None
-    parts = raw.split(":")
-    if len(parts) < 5:
-        return None
-    try:
-        return {
-            "pid": int(parts[1]),
-            "port": int(parts[2]),
-            "password": parts[3],
-            "protocol": parts[4],
-        }
-    except (ValueError, IndexError):
-        return None
+def _launcher_candidates() -> list[Path]:
+    """Use the installed game-specific WeGame shortcut before the TCLS login shell."""
+    root = _game_root()
+    if not root:
+        return []
+    return [
+        root / part
+        for part in (
+            "WeGameLauncher/launcher.exe",
+            "Launcher/Client.exe",
+            "TCLS/client.exe",
+        )
+        if (root / part).is_file()
+    ]
 
 
-def _lcu_get(info: dict, path: str, timeout: float = 6.0):
-    import ssl
+def _process_status() -> dict:
+    """Take a single process snapshot without arguments or private account data."""
+    if sys.platform != "win32":
+        return {"unknown": True}
+    import psutil
 
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    auth = base64.b64encode(f"riot:{info['password']}".encode()).decode()
-    url = f"https://127.0.0.1:{info['port']}{path}"
-    request = urllib.request.Request(url, headers={"Authorization": f"Basic {auth}"})
-    with urllib.request.urlopen(request, context=ctx, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8", "ignore"))
-
-
-def _process_running(name: str) -> bool:
-    """Return whether a Windows image is currently running."""
-    try:
-        output = subprocess.run(
-            ["tasklist", "/FI", f"IMAGENAME eq {name}", "/NH"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            creationflags=_CREATE_NO_WINDOW,
-        ).stdout
-        return name.lower() in output.lower()
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def _client_launcher_window() -> bool:
-    """Whether the CN game login window (Launcher\\Client.exe) is open.
-
-    直接按 image name 匹配 ``client.exe`` 可能误伤其它软件；这里用
-    ``tasklist /V`` 读窗口标题，只认“英雄联盟”/League 登录窗口。
-    """
-    try:
-        output = subprocess.run(
-            ["tasklist", "/V", "/FI", "IMAGENAME eq client.exe", "/NH"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            creationflags=_CREATE_NO_WINDOW,
-        ).stdout
-        if "英雄联盟" in output or "League of Legends" in output:
-            return True
-        if "client.exe" in output.lower():
-            # 读不到窗口标题时（会话隔离等），退化为进程存在即视为登录器已开。
-            return True
-        return False
-    except Exception:  # noqa: BLE001
-        return _process_running("client.exe")
-
-
-def launcher_running() -> bool:
-    """Whether a real login/launcher window is open (waiting for login).
-
-    注意：WeGame / ``tcls_core.exe`` 会长期驻留托盘（甚至开机自启），
-    不能作为“正在等待登录”的依据，否则客户端没开时也会被判定为
-    waiting_login，自动启动永远不会触发。这里只看：
-    * RiotClientServices.exe（Riot 登录器）
-    * Launcher\\Client.exe / TCLS client.exe 的登录窗口
-    """
-    if _process_running("RiotClientServices.exe"):
-        return True
-    return _client_launcher_window()
+    result = {
+        "game": False,
+        "league_client": False,
+        "league_ux": False,
+        "wegame": False,
+        "launcher": False,
+        "updater": False,
+        "client_pids": [],
+    }
+    result["official_pids"] = {}
+    launchers = {p.resolve() for p in _launcher_candidates()}
+    root = _game_root()
+    for proc in psutil.process_iter(["name", "pid"]):
+        name = (proc.info.get("name") or "").casefold()
+        if name == "league of legends.exe":
+            result["game"] = True
+        elif name == "leagueclient.exe":
+            result["league_client"] = True
+            result["client_pids"].append(proc.pid)
+        elif name == "leagueclientux.exe":
+            result["league_ux"] = True
+        elif name in {"wegame.exe", "wglogin.exe"}:
+            try:
+                path = Path(proc.exe()).resolve()
+                if (
+                    path.parent.name.casefold() == "wegame"
+                    and path.name.casefold() == name
+                ):
+                    result["wegame"] = True
+                    result["official_pids"][proc.pid] = "wegame"
+            except (psutil.AccessDenied, psutil.NoSuchProcess, OSError):
+                result["wegame"] = True
+        elif name in {"launcher.exe", "client.exe", "tpatcher.exe", "lolpatcher.exe"}:
+            try:
+                exe = Path(proc.exe()).resolve()
+                if exe in launchers:
+                    result["launcher"] = True
+                    result["official_pids"][proc.pid] = "game"
+                elif root and exe.is_relative_to(root.resolve()):
+                    result["updater"] = True
+            except (psutil.AccessDenied, psutil.NoSuchProcess, OSError):
+                if name in {"tpatcher.exe", "lolpatcher.exe"}:
+                    result["updater"] = True
+    return result
 
 
 def client_status() -> dict:
-    """Return observe-client health, patch state and whether update is needed."""
-    status = {
+    """Collect process/version hints. Process existence never establishes login."""
+    try:
+        process = _process_status()
+    except Exception as exc:
+        logger.warning("[LOL] Process status unavailable: %s", type(exc).__name__)
+        process = {"unknown": True}
+    root = _game_root()
+    version = ""
+    if root:
+        try:
+            import win32api
+
+            info = win32api.GetFileVersionInfo(
+                str(root / "Game" / "League of Legends.exe"), "\\"
+            )
+            high, low = info["FileVersionMS"], info["FileVersionLS"]
+            version = f"{high >> 16}.{high & 65535}.{low >> 16}.{low & 65535}"
+        except Exception:
+            pass
+    launchers = _launcher_candidates()
+    build = ""
+    if root:
+        try:
+            version_info = root / "rail_files" / "rail_game_build_info.dat"
+            doc = json.loads(version_info.read_text(encoding="utf-8-sig"))
+            if isinstance(doc, dict) and re.fullmatch(
+                r"LOL_[0-9]{1,10}", str(doc.get("version_name"))
+            ):
+                build = doc["version_name"]
+        except (OSError, ValueError):
+            pass
+    return {
+        "launcher_build": build,
         "checked_at": time.time(),
-        "process": {
-            "league_client": _process_running("LeagueClient.exe"),
-            "league_ux": _process_running("LeagueClientUx.exe"),
-            "riot_client": _process_running("RiotClientServices.exe"),
-            "launcher": launcher_running(),
-        },
-        "lockfile": {"path": "", "valid": False},
-        "lcu": {"online": False},
+        "process": process,
         "phase": "",
         "game_version": "",
+        "installed_version": version,
         "patch": {},
+        "lcu": {"online": False},
+        "launcher_name": (
+            "WeGame" if launchers[0].parent.name == "WeGameLauncher" else "TCLS"
+        )
+        if launchers
+        else "",
         "needs_update": False,
         "healthy": False,
         "reason": "",
     }
-    lockfile = find_lockfile()
-    if not lockfile:
-        status["reason"] = "找不到 lockfile（客户端可能没装/路径未知）"
+
+
+def _version(value: object) -> tuple[int, ...]:
+    """Normalize build numbers, e.g. 16.24.845.8005 and 16.24.8458005+branch."""
+    match = re.match(
+        r"^[vV]?(\d+)\.(\d+)(?:\.(\d+)(?:\.(\d+))?)?(?:[+\- ]|$)", str(value).strip()
+    )
+    if not match:
+        return ()
+    major, minor, build, revision = match.groups()
+    if len(major) > 4 or len(minor) > 4 or len(build or "") + len(revision or "") > 16:
+        return ()
+    base = (int(major), int(minor))
+    return (
+        base + (int(build + (revision.zfill(4) if revision else "")),)
+        if build
+        else base
+    )
+
+
+def _newer(target: object, current: object) -> bool:
+    """Compare versions at shared precision, ignoring packaging differences."""
+    left, right = _version(target), _version(current)
+    size = min(len(left), len(right))
+    return size >= 2 and left[:size] > right[:size]
+
+
+async def enrich_status(status: dict, client) -> dict:
+    """Read only non-sensitive state via the already connected League provider.
+
+    Args:
+        status: Local process snapshot.
+        client: Connected LCU client, possibly absent during rediscovery.
+
+    Returns:
+        Public diagnostics and the signals needed by maintenance.
+    """
+    if client is None:
         return status
-    status["lockfile"]["path"] = str(lockfile)
-    info = _parse_lockfile(lockfile)
-    if not info:
-        # 国服客户端常见 lockfile 0 字节但 LeagueClientUx 在线：presence 可以通过
-        # UX 日志发现 LCU。不要误判成卡死并反复重启客户端。
-        if status["process"]["league_ux"] or status["process"]["league_client"]:
-            status["healthy"] = True
-            status["lcu"]["online"] = True
-            status["reason"] = "客户端在线（lockfile 为空，UX 进程在运行）"
-            return status
-        status["reason"] = (
-            "lockfile 为空：客户端还没登录 / 正在更新 / 已被关闭（节省模式下 UX 被关不影响这里）"
-        )
-        return status
-    status["lockfile"]["valid"] = True
-    try:
-        summoner = _lcu_get(info, "/lol-summoner/v1/current-summoner")
-        status["lcu"]["online"] = True
-        status["lcu"]["name"] = summoner.get("displayName") or summoner.get("gameName") or ""
-        status["phase"] = _lcu_get(info, "/lol-gameflow/v1/gameflow-phase") or ""
+
+    async def read(path):
         try:
-            status["game_version"] = _lcu_get(info, "/lol-patch/v1/game-version") or ""
-        except Exception:  # noqa: BLE001
-            status["game_version"] = ""
-        try:
-            patch = _lcu_get(info, "/lol-patch/v1/products/league_of_legends/state")
-            status["patch"] = {
-                "is_updating": bool(patch.get("isUpdating")),
-                "is_paused": bool(patch.get("isPaused")),
-                "percent": patch.get("percentComplete"),
-                "version": patch.get("currentVersion") or "",
-            }
-            status["needs_update"] = bool(patch.get("isUpdating")) or (
-                patch.get("currentVersion") and status["game_version"]
-                and patch.get("currentVersion") != status["game_version"]
+            value = await asyncio.wait_for(client.get(path), timeout=4)
+            if isinstance(value, dict) and (
+                value.get("errorCode") or value.get("httpStatus", 0) >= 400
+            ):
+                return None
+            return value
+        except Exception:
+            return None
+
+    session, me, phase, version, patch, checking = await asyncio.gather(
+        *(
+            read(path)
+            for path in (
+                "/lol-login/v1/session",
+                "/lol-chat/v1/me",
+                "/lol-gameflow/v1/gameflow-phase",
+                "/lol-patch/v1/game-version",
+                "/lol-patch/v1/products/league_of_legends/state",
+                "/lol-patch/v1/checking-enabled",
             )
-        except Exception:  # noqa: BLE001
-            status["patch"] = {}
-        status["healthy"] = True
-    except Exception as exc:  # noqa: BLE001
-        status["reason"] = f"LCU 连不上：{exc}"
+        )
+    )
+    login = str(session.get("state", "")).upper() if isinstance(session, dict) else ""
+    signed = bool(
+        isinstance(me, dict)
+        and (me.get("puuid") or me.get("summonerId") or me.get("id"))
+    )
+    online = (
+        signed
+        and login in {"", "SUCCEEDED", "LOGGED_IN"}
+        and str(me.get("availability") or "").lower()
+        not in {"disconnected", "connecting"}
+    )
+    status["lcu"] = {"online": online, "login": login, "chat_ready": signed}
+    status["healthy"] = online
+    status["phase"] = phase if isinstance(phase, str) else ""
+    status["game_version"] = (
+        re.split(r"[+ -]", version.strip(), 1)[0]
+        if isinstance(version, str) and _version(version)
+        else ""
+    )
+    patch = patch if isinstance(patch, dict) else {}
+    target = str(patch.get("targetVersion") or patch.get("currentVersion") or "")
+    target = re.split(r"[+ -]", target.strip(), 1)[0] if _version(target) else ""
+    try:
+        percent = float(patch.get("percentComplete"))
+        if not math.isfinite(percent) or not 0 <= percent <= 100:
+            percent = None
+    except (ValueError, TypeError, OverflowError):
+        percent = None
+    current = status["game_version"]
+    status["patch"] = {
+        "is_updating": bool(
+            patch.get("isUpdating") is True or patch.get("isPatching") is True
+        ),
+        "is_paused": patch.get("isPaused") is True,
+        "percent": percent,
+        "version": target,
+        "checking": checking if isinstance(checking, bool) else None,
+    }
+    status["needs_update"] = bool(
+        patch.get("isUpdateAvailable") is True
+        or patch.get("isUpdateRequired") is True
+        or patch.get("isUpToDate") is False
+        or _newer(target, current)
+        or _newer(status.get("installed_version"), current)
+    )
     return status
 
 
-def _launcher_candidates() -> list[Path]:
-    """启动器候选；优先 Launcher\\Client.exe（无需提权，直接出登录窗）。"""
-    candidates: list[Path] = []
-    install = _registry_install_dir()
-    roots: list[Path] = []
-    if install:
-        roots.append(Path(install))
-    roots += [Path(folder).parent for folder in _LAUNCHER_DIRS]
-    seen: set[str] = set()
-    for root in roots:
-        for relative in (
-            Path("Launcher") / "Client.exe",
-            Path("TCLS") / "client.exe",
-            Path("TCLS") / "Client.exe",
-        ):
-            candidate = root / relative
-            key = str(candidate).lower()
-            if key in seen:
-                continue
-            seen.add(key)
-            candidates.append(candidate)
-    return candidates
-
-
 def launch_client() -> bool:
-    """Start the TCLS launcher (it checks/updates and opens the login window)."""
+    """Request a normal startup through the installed game launcher."""
     for launcher in _launcher_candidates():
-        if not launcher.exists():
-            continue
         try:
+            proc = _process_status()
+            if any(
+                proc.get(k)
+                for k in (
+                    "unknown",
+                    "league_client",
+                    "league_ux",
+                    "game",
+                    "updater",
+                    "launcher",
+                )
+            ):
+                return False
             subprocess.Popen(
-                [str(launcher)],
-                cwd=str(launcher.parent),
-                creationflags=_DETACHED,
+                [str(launcher)], cwd=str(launcher.parent), creationflags=_DETACHED
             )
-            logger.info("[LOL] 已尝试启动客户端启动器：%s", launcher)
+            logger.info("[LOL] Game launch requested via %s", launcher.parent.name)
             return True
-        except OSError as exc:
-            # WinError 740: 该 exe 需要管理员权限（TCLS\client.exe 常见），
-            # 继续尝试下一个候选（Launcher\Client.exe 不需要提权）。
-            logger.warning("[LOL] 启动器 %s 失败：%s", launcher.name, exc)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("[LOL] 启动客户端失败：%s", exc)
-    logger.warning("[LOL] 未找到可用的 TCLS/WeGame 启动器，无法自动启动客户端")
+        except (OSError, RuntimeError) as exc:
+            logger.warning("[LOL] Launcher unavailable: %s", type(exc).__name__)
     return False
 
 
-def ensure_riot_client() -> bool:
-    """Start Riot Client when present (some CN installs update through it)."""
-    if _process_running("RiotClientServices.exe"):
-        return True
-    install = _registry_install_dir()
-    candidates: list[Path] = []
-    if install:
-        candidates.append(Path(install) / "Riot Client" / "RiotClientServices.exe")
-    candidates += [
-        Path(r"C:\Riot Games\Riot Client\RiotClientServices.exe"),
-        Path(r"D:\Riot Games\Riot Client\RiotClientServices.exe"),
-    ]
-    for exe in candidates:
-        if exe.exists():
-            try:
-                subprocess.Popen([str(exe)], cwd=str(exe.parent), creationflags=_DETACHED)
-                logger.info("[LOL] 已启动 Riot 客户端：%s", exe)
-                return True
-            except Exception:  # noqa: BLE001
-                pass
-    return False
+def restart_client(expected_pids: list[int]) -> bool:
+    """Restart only the observed League process after the idle guard has passed.
 
+    Args:
+        expected_pids: IDs from the same observation that triggered recovery.
 
-def _taskkill(image: str) -> None:
+    Returns:
+        True if the client has stopped and the launcher took over.
+    """
+    import psutil
+
+    root = _game_root()
+    if not root or len(expected_pids) != 1 or not _launcher_candidates():
+        return False
+    pid = expected_pids[0]
     try:
-        subprocess.run(
-            ["taskkill", "/IM", image, "/F"],
+        proc = psutil.Process(pid)
+        expected = (root / "LeagueClient" / "LeagueClient.exe").resolve()
+        if Path(proc.exe()).resolve() != expected:
+            return False
+        snapshot = _process_status()
+        if any(snapshot.get(k) for k in ("game", "updater", "unknown")) or snapshot[
+            "client_pids"
+        ] != [pid]:
+            return False
+        proc.terminate()
+        proc.wait(timeout=12)
+        for _ in range(8):
+            snapshot = _process_status()
+            if snapshot.get("launcher") or snapshot.get("updater"):
+                return True
+            if not snapshot.get("league_ux"):
+                break
+            time.sleep(1)
+        return launch_client()
+    except (psutil.Error, OSError):
+        logger.warning("[LOL] Client restart unavailable for this Windows user")
+        return False
+
+
+def launcher_action(action: str = "inspect") -> str:
+    """Inspect or invoke a supported official game action via accessibility controls.
+
+    Args:
+        action: inspect, login, start, update or resume. No account data is read.
+
+    Returns:
+        A fixed, non-sensitive state label. Unrecognized windows are left alone.
+    """
+    if sys.platform != "win32" or action not in {
+        "inspect",
+        "login",
+        "start",
+        "update",
+        "resume",
+    }:
+        return "unknown"
+    current = _process_status()
+    if action != "inspect":
+        # A logged-out LeagueClient can remain alive while WeGame exposes the
+        # QQ-backed quick-login button. Clicking that button is safe and is the
+        # preferred recovery path; only block it during an actual game or when
+        # process identity is uncertain.
+        blocked = any(current.get(k) for k in ("unknown", "game"))
+        if action != "login":
+            blocked = blocked or any(
+                current.get(k) for k in ("league_client", "league_ux")
+            )
+        if blocked or (current.get("updater") and action != "resume"):
+            return "busy"
+    if not current.get("official_pids"):
+        return "unknown" if current.get("launcher") or current.get("wegame") else "none"
+    script = Path(__file__).with_name("wegame_actions.ps1")
+    try:
+        result = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                script.read_text(encoding="utf-8"),
+            ],
             capture_output=True,
-            text=True,
-            timeout=15,
+            timeout=9,
             creationflags=_CREATE_NO_WINDOW,
+            env={
+                **os.environ,
+                "LOL_LAUNCHER_ACTION": action,
+                "LOL_VERIFIED_GAME_PIDS": ",".join(
+                    f"{pid}:{kind}" for pid, kind in current["official_pids"].items()
+                ),
+            },
         )
-    except Exception:  # noqa: BLE001
+        value = result.stdout.decode("ascii", errors="ignore").strip()
+        if not result.returncode and value in {
+            "none",
+            "manual",
+            "login",
+            "update",
+            "resume",
+            "start",
+            "downloading",
+            "invoked",
+            "ambiguous",
+        }:
+            return value
+    except (OSError, subprocess.TimeoutExpired):
         pass
-
-
-def kill_client() -> None:
-    """Force-close League client processes before an update/restart."""
-    _taskkill("LeagueClientUx.exe")
-    _taskkill("LeagueClient.exe")
-    time.sleep(2)
-
-
-def kill_launcher() -> None:
-    """Close a stuck TCLS/Riot updater so it can restart cleanly."""
-    _taskkill("tcls_core.exe")
-    _taskkill("RiotClientServices.exe")
-    time.sleep(2)
-
-
-def restart_client() -> bool:
-    """Restart the client (also lets the launcher finish a pending update)."""
-    logger.warning("[LOL] 客户端疑似卡死，执行重启")
-    kill_client()
-    time.sleep(2)
-    return launch_client()
+    return "unknown"

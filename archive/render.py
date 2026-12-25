@@ -74,7 +74,7 @@ async def render_image(
             "type": "jpeg",
             "quality": 90,
             "viewport_width": width,
-            "viewport_height": 900,
+            "viewport_height": 400,
             "device_scale_factor_level": scale_level,
             "timeout": 45000,
         },

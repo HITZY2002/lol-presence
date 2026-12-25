@@ -26,9 +26,11 @@ async def cmd_online(plugin, event: AstrMessageEvent, args: list[str]):
     if not event.get_group_id():
         yield event.plain_result("请在群聊中使用 /lol 在线")
         return
-    bindings = await plugin.players.bindings_of_qq_ids(
-        await plugin.group_members(event)
-    )
+    members = await plugin.group_members(event)
+    if not members:
+        yield event.plain_result("未能读取本群成员，请稍后重试。")
+        return
+    bindings = await plugin.players.bindings_of_qq_ids(members)
     if not bindings:
         yield event.plain_result("本群还没有人绑定 LOL 账号，发送 /lol 绑定 游戏名#TAG")
         return
@@ -40,9 +42,11 @@ async def cmd_whos_playing(plugin, event: AstrMessageEvent, args: list[str]):
     if not event.get_group_id():
         yield event.plain_result("请在群聊中使用 /lol 谁在玩")
         return
-    bindings = await plugin.players.bindings_of_qq_ids(
-        await plugin.group_members(event)
-    )
+    members = await plugin.group_members(event)
+    if not members:
+        yield event.plain_result("未能读取本群成员，请稍后重试。")
+        return
+    bindings = await plugin.players.bindings_of_qq_ids(members)
     playing = plugin.presence.in_game_in([b.puuid for b in bindings])
     if not playing:
         yield event.plain_result("当前没有群友正在游戏中。")
@@ -83,9 +87,11 @@ async def cmd_party(plugin, event: AstrMessageEvent, args: list[str]):
     if not event.get_group_id():
         yield event.plain_result("请在群聊中使用 /lol 车队")
         return
-    bindings = await plugin.players.bindings_of_qq_ids(
-        await plugin.group_members(event)
-    )
+    members = await plugin.group_members(event)
+    if not members:
+        yield event.plain_result("未能读取本群成员，请稍后重试。")
+        return
+    bindings = await plugin.players.bindings_of_qq_ids(members)
     puuids = [b.puuid for b in bindings]
     yield event.plain_result(
         fmt_party_list(bindings, plugin.presence.states_for(puuids))

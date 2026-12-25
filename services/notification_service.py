@@ -99,8 +99,8 @@ class NotificationService:
                 msg = f"🟢 {name} 上号了\n\n{region_text} · {binding.display_name}"
             else:
                 msg = f"🟢 {name} 上号了"
-            await self._send(g["umo"], msg)
-            await self.db.mark_online_notified(presence.puuid, group_id)
+            if await self._send(g["umo"], msg):
+                await self.db.mark_online_notified(presence.puuid, group_id)
 
     # ---------- 开局 ----------
 
@@ -119,8 +119,7 @@ class NotificationService:
             if new.game_id and last_gid == new.game_id:
                 continue  # 同一局去重
             msg = fmt_game_start(binding, new, self.champions)
-            await self._send(g["umo"], msg)
-            if new.game_id:
+            if await self._send(g["umo"], msg) and new.game_id:
                 await self.db.mark_game_notified(new.puuid, group_id, new.game_id)
 
     # ---------- 结算 ----------
@@ -173,8 +172,7 @@ class NotificationService:
                 gid = match.game_id if match else (new.game_id or "")
                 if gid and last_gid == gid and match is not None:
                     continue
-                await self._send(g["umo"], msg)
-                if gid:
+                if await self._send(g["umo"], msg) and gid:
                     await self.db.mark_game_notified(
                         new.puuid, group_id, gid, kind="end"
                     )
@@ -187,14 +185,21 @@ class NotificationService:
 
     # ---------- 发送 ----------
 
-    async def _send(self, umo: str, text: str) -> None:
+    async def _send(self, umo: str, text: str) -> bool:
         try:
             chain = MessageChain(chain=[_Plain(text)])
             ok = await self.context.send_message(umo, chain)
+            if not ok:
+                logger.warning(
+                    "[LOL] Notification was not accepted: %s", _mask_umo(umo)
+                )
+                return False
             self.sent_count += 1
             logger.info("[LOL] notification sent umo=%s ok=%s", _mask_umo(umo), ok)
+            return True
         except Exception as e:  # noqa: BLE001
             logger.warning("[LOL] send to %s failed: %s", _mask_umo(umo), e)
+            return False
 
     async def stop(self) -> None:
         for t in self._pending_end_tasks.values():

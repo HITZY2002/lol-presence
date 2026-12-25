@@ -7,6 +7,10 @@ class MessageChain(list):
     def __init__(self, chain=None):
         super().__init__(chain or [])
 
+    @property
+    def chain(self):
+        return self
+
     def message(self, text):
         from astrbot.api.message_components import Plain
 

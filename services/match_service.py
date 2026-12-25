@@ -36,6 +36,11 @@ class MatchService:
         self._providers = [p for p in self._providers if p.name != provider.name]
         self._providers.append(provider)
 
+    def disconnect(self) -> None:
+        """Drop providers bound to the disconnected League session."""
+        self._providers.clear()
+        self.invalidate_cache()
+
     @property
     def available(self) -> bool:
         return bool(self._providers)

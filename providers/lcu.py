@@ -466,6 +466,8 @@ class LcuPresenceProvider(BaseProvider):
         self.reconcile_interval = reconcile_interval
         self.use_ws = use_ws
         self._ws_connected = asyncio.Event()
+        self.roster_ready = False
+        self._empty_since = None
 
     async def start(self) -> None:
         await super().start()
@@ -517,7 +519,22 @@ class LcuPresenceProvider(BaseProvider):
         return friends
 
     async def snapshot(self) -> list[PlayerPresence]:
-        friends = await self._fetch_friends()
+        try:
+            friends = await self._fetch_friends()
+        except Exception:
+            self.roster_ready = False
+            raise
+        now = asyncio.get_running_loop().time()
+        if not friends and self._monitored:
+            if self._empty_since is None:
+                self._empty_since = now
+            # An empty list on login is common. Require confirmation before reporting it.
+            if now - self._empty_since < 60 or not await self.health_check():
+                self.roster_ready = False
+                return []
+        else:
+            self._empty_since = None
+        self.roster_ready = True
         out = []
         seen: set[str] = set()
         for f in friends:
@@ -536,7 +553,7 @@ class LcuPresenceProvider(BaseProvider):
             )
             for puuid in self._monitored - seen
         )
-        self.status.last_snapshot_at = asyncio.get_running_loop().time()
+        self.status.last_snapshot_at = now
         return out
 
     async def resolve_player(
@@ -606,8 +623,12 @@ class LcuPresenceProvider(BaseProvider):
 
     async def health_check(self) -> bool:
         try:
-            await self.client.get("/lol-chat/v1/me")
-            return True
+            me = await self.client.get("/lol-chat/v1/me")
+            return bool(
+                isinstance(me, dict)
+                and not me.get("errorCode")
+                and (me.get("puuid") or me.get("summonerId") or me.get("id"))
+            )
         except Exception:  # noqa: BLE001
             return False
 
@@ -616,6 +637,7 @@ class LcuPresenceProvider(BaseProvider):
     async def _ws_loop(self) -> None:
         backoff = 1.0
         while self._running:
+            ws = None
             try:
                 ws = await self.client.ws_connect()
                 await ws.send_str(json.dumps([5, self.WS_EVENT]))
@@ -641,7 +663,14 @@ class LcuPresenceProvider(BaseProvider):
                 raise
             except Exception as e:  # noqa: BLE001
                 self.status.last_error = str(e)
+            finally:
                 self._ws_connected.clear()
+                self.status.connected = False
+                if ws and not ws.closed:
+                    try:
+                        await ws.close()
+                    except Exception:
+                        pass
             self.status.connected = False
             self.status.reconnects += 1
             logger.warning("[LOL] lcu websocket lost, reconnect in %.0fs", backoff)
@@ -680,7 +709,11 @@ class LcuPresenceProvider(BaseProvider):
 
     async def _reconcile_loop(self) -> None:
         while self._running:
-            await asyncio.sleep(self.reconcile_interval)
+            await asyncio.sleep(
+                self.reconcile_interval
+                if self.roster_ready and self._ws_connected.is_set()
+                else min(30, self.reconcile_interval)
+            )
             try:
                 updates = await self.snapshot()
                 if updates:

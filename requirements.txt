@@ -3,3 +3,5 @@ aiosqlite>=0.19
 Jinja2>=3.1
 Pillow>=10
 playwright>=1.45
+psutil>=5.9; sys_platform == "win32"
+pywin32>=306; sys_platform == "win32"

@@ -404,6 +404,12 @@
         "default": true,
         "hint": "拉起 TCLS/WeGame 启动器；启动器已打开时不重复拉起。"
       },
+      "auto_login": {
+        "description": "使用官方启动器的快捷登录",
+        "type": "bool",
+        "default": true,
+        "hint": "依赖 WeGame 已记住的账号和有效登录。只响应可识别的快捷登录按钮，扫码、验证码和多选会暂停。需要启用自动启动。"
+      },
       "auto_restart": {
         "description": "卡死自动重启",
         "type": "bool",
@@ -414,7 +420,7 @@
         "description": "游戏更新自动处理",
         "type": "bool",
         "default": true,
-        "hint": "检测到版本不一致/更新卡住时，自动关闭旧客户端并让启动器接管更新，更新完成后重新拉起。"
+        "hint": "复核版本和空闲状态后交给官方启动器更新，优先使用继续更新按钮，下载期间不强关启动器。"
       },
       "check_interval_seconds": {
         "description": "巡检间隔（秒）",
@@ -432,7 +438,7 @@
         "description": "更新超时（分钟）",
         "type": "int",
         "default": 60,
-        "hint": "更新长时间无进度/暂停时重启启动器。"
+        "hint": "更新长时间无进度会显示提示，存在明确的继续更新按钮时尝试恢复。"
       },
       "restart_cooldown_minutes": {
         "description": "重启冷却（分钟）",

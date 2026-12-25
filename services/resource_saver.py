@@ -22,7 +22,7 @@ from typing import Awaitable, Callable
 logger = logging.getLogger("lol_presence.resource")
 
 # 这些 gameflow 阶段允许关闭 UI（None=大厅未选区, Lobby=房间外）
-_SAFE_PHASES = {"None", "Lobby", ""}
+_SAFE_PHASES = {"None", "Lobby"}
 
 
 class ResourceSaver:
@@ -88,8 +88,6 @@ class ResourceSaver:
     @staticmethod
     async def _lower_priority() -> None:
         """把客户端进程降为 BelowNormal。非提权环境会被拒绝，静默忽略。"""
-        import subprocess
-
         try:
             proc = await asyncio.create_subprocess_exec(
                 "powershell",

@@ -55,12 +55,15 @@ class _ArchiveHost:
         self.champions = plugin.champions
         self.qq_names = plugin.qq_names_map
         self.hexdata_cards_dir = plugin.data_dir / "hexdata-cards"
-        self.mascot_dir = (
-            Path(__file__).resolve().parent / "assets" / "ai_mascots"
-        )
+        self.mascot_dir = Path(__file__).resolve().parent / "assets" / "ai_mascots"
+
+    @property
+    def provider(self):
+        """Follow the current observation source across client restarts."""
+        return self.plugin.provider
 
 
-@register("astrbot_plugin_lol_presence", "HITZY2002", "英雄联盟国服上线提醒", "v1.4.1")
+@register("astrbot_plugin_lol_presence", "HITZY2002", "英雄联盟国服上线提醒", "v1.5.0")
 class LolPresencePlugin(Star):
     """英雄联盟国服上线提醒：上号/开局/结算自动播报 + /lol 查询指令。"""
 
@@ -76,6 +79,8 @@ class LolPresencePlugin(Star):
         self.hexdata: HexdataBrowser | None = None
         self.archive: ArchiveService | None = None
         self.client_maintenance: ClientMaintenance | None = None
+        self._status_lock = asyncio.Lock()
+        self._status_image = None
         self.presence: PresenceService | None = None
         self.data_dir = None
         self.notifier: NotificationService | None = None
@@ -92,6 +97,7 @@ class LolPresencePlugin(Star):
         self._qq_names_cache: dict[str, str] = {}
         self._group_names_cache: dict[str, str] = {}
         self._group_names_at = 0.0
+        self._group_rosters = {}
         self._qq_names_at = 0.0
 
     # ---------------- 配置 ----------------
@@ -173,7 +179,12 @@ class LolPresencePlugin(Star):
             try:
                 await self.provider.start()
             except Exception as e:  # noqa: BLE001
-                logger.warning("[LOL] provider first start failed: %s", e)
+                logger.warning(
+                    "[LOL] Provider first start failed: %s", type(e).__name__
+                )
+                self.players.unregister_provider(self.provider)
+                await self.provider.stop()
+                self.provider = None
         self._tasks.append(
             asyncio.create_task(
                 self._provider_supervisor(), name="lol-provider-supervisor"
@@ -190,15 +201,19 @@ class LolPresencePlugin(Star):
 
         # 观察号客户端保活/自动更新：客户端更新后自动退出→更新→重启
         cm_cfg = self._cfg("client_maintenance", default={}) or {}
-        if cm_cfg.get("enabled", False):
+        local_host = str(
+            (self._presence_cfg.get("lcu") or {}).get("host") or "127.0.0.1"
+        ).split(":")[0]
+        if (
+            cm_cfg.get("enabled", False)
+            and self._presence_mode in ("lcu", "auto")
+            and local_host in ("127.0.0.1", "localhost")
+        ):
             self.client_maintenance = ClientMaintenance(
                 data_dir,
                 cm_cfg,
                 lol_client_ops,
-                presence_healthy=lambda: bool(
-                    self.provider is not None
-                    and getattr(self.provider, "running", False)
-                ),
+                get_client=self._local_client,
             )
             self._tasks.append(
                 asyncio.create_task(
@@ -286,6 +301,9 @@ class LolPresencePlugin(Star):
                     except Exception:  # noqa: BLE001
                         pass
                     self.provider = None
+                    self.players.unregister_provider(provider)
+                    if self.matches:
+                        self.matches.disconnect()
 
                 try:
                     candidate = await build_providers(
@@ -300,7 +318,6 @@ class LolPresencePlugin(Star):
 
                 if candidate is not None:
                     candidate.add_callback(self._on_provider_snapshot)
-                    self.players.register_provider(candidate, priority=0)
                     bindings = await self.players.all_bindings()
                     candidate.set_monitored({b.puuid for b in bindings})
                     if self.presence:
@@ -314,6 +331,7 @@ class LolPresencePlugin(Star):
                         await candidate.stop()
                     else:
                         self.provider = candidate
+                        self.players.register_provider(candidate, priority=0)
                         self._setup_match_providers()
                         # 重连后旧 token/旧缓存可能失效：立即清空，避免返回过期数据。
                         if self.matches:
@@ -357,9 +375,7 @@ class LolPresencePlugin(Star):
                     self._cfg("match_provider", "server_id", default="hn1") or "hn1"
                 )
                 proxy = str(self._cfg("match_provider", "proxy", default="") or "")
-                curl_mode = bool(
-                    self._cfg("match_provider", "curl", default=False)
-                )
+                curl_mode = bool(self._cfg("match_provider", "curl", default=False))
                 sgp = SgpProvider(
                     self.provider.client,
                     server_id=server_id,
@@ -381,14 +397,24 @@ class LolPresencePlugin(Star):
                 "[LOL] SGP 需要 LCU 观察号提供 token；当前无 LCU，战绩功能不可用"
             )
 
-    def _setup_resource_saver(self) -> None:
+    def _local_client(self):
+        """Return only the active local observer, including UI-less clients."""
         from .providers.lcu import LcuPresenceProvider
 
+        provider = self.provider
+        if not isinstance(provider, LcuPresenceProvider) or not provider.running:
+            return None
+        if str(getattr(provider.client.creds, "host", "127.0.0.1")).split(":")[
+            0
+        ] not in {"127.0.0.1", "localhost"}:
+            return None
+        return provider.client
+
+    def _setup_resource_saver(self) -> None:
         rs_cfg = self._cfg("resource_saver", default={}) or {}
         if not rs_cfg.get("enabled"):
             return
-        if not isinstance(self.provider, LcuPresenceProvider):
-            logger.info("[LOL] resource saver 仅在本地 LCU 模式下可用，已跳过")
+        if self._presence_mode not in ("auto", "lcu"):
             return
         from .services.resource_saver import ResourceSaver
 
@@ -397,12 +423,7 @@ class LolPresencePlugin(Star):
             delay_seconds=max(10.0, float(rs_cfg.get("delay_seconds") or 90)),
             check_interval=max(30.0, float(rs_cfg.get("check_interval") or 120)),
             set_priority=bool(rs_cfg.get("set_priority", True)),
-            get_client=lambda: (
-                self.provider.client
-                if isinstance(self.provider, LcuPresenceProvider)
-                and self.provider.running
-                else None
-            ),
+            get_client=self._local_client,
         )
         self._tasks.append(
             asyncio.create_task(saver.run_loop(), name="lol-resource-saver")
@@ -510,42 +531,80 @@ class LolPresencePlugin(Star):
         if handler is None:
             yield event.plain_result(fmt_help())
             return
+        if sub in {
+            "",
+            "我的",
+            "在线",
+            "谁在玩",
+            "状态",
+            "车队",
+        } and self._presence_mode in {"auto", "lcu"}:
+            if not self.provider or not self.provider.running:
+                yield event.plain_result(
+                    "观察号正在重连，暂时无法确认在线情况。可用 /lol状态 查看进度。"
+                )
+                return
+            if not getattr(self.provider, "roster_ready", True):
+                yield event.plain_result(
+                    "观察号正在同步好友列表，暂时无法确认在线情况。请稍后再试。"
+                )
+                return
         async for res in handler(self, event, args[1:]):
             yield res
 
     @filter.command("lol状态", alias={"LOL状态"})
     async def cmd_client_status(self, event: AstrMessageEvent):
         """/lol状态 —— 客户端/更新/数据源健康检查。"""
+        from .archive import observer, render
+
+        maintenance = self.client_maintenance
         try:
-            status = await asyncio.to_thread(lol_client_ops.client_status)
-        except Exception as exc:  # noqa: BLE001
-            yield event.plain_result(f"读取客户端状态失败：{exc}")
-            return
-        lines = [
-            f"客户端：{'✅ 在线' if status.get('healthy') else '⚫ 离线/未知'}",
-            f"阶段：{status.get('phase') or '-'}",
-        ]
-        if status.get("game_version"):
-            lines.append(f"游戏版本：{status['game_version']}")
-        patch = status.get("patch") or {}
-        if patch:
-            if patch.get("is_updating"):
-                lines.append(f"更新：进行中 {patch.get('percent') or '?'}%")
-            elif patch.get("version"):
-                lines.append(f"补丁版本：{patch['version']}")
-        if status.get("reason") and not status.get("healthy"):
-            lines.append(f"原因：{status['reason']}")
-        if self.client_maintenance is not None:
-            state = self.client_maintenance.state.to_dict()
-            lines.append(
-                f"自动维护：{state.get('phase')}（{state.get('reason') or '-'}）"
+            if maintenance:
+                status = await maintenance.observe()
+            else:
+                status = await asyncio.to_thread(lol_client_ops.client_status)
+                status = await lol_client_ops.enrich_status(
+                    status, self._local_client()
+                )
+            data = observer.context(
+                status,
+                maintenance.state.to_dict() if maintenance else {},
+                bool(self.matches and self.matches.available),
+                bool(maintenance),
             )
-            actions = state.get("actions") or []
-            if actions:
-                lines.append("最近动作：" + "；".join(actions[-3:]))
-        matches_available = bool(self.matches and self.matches.available)
-        lines.append(f"战绩数据源：{'可用' if matches_available else '不可用'}")
-        yield event.plain_result("\n".join(lines))
+        except Exception as exc:
+            logger.warning("[LOL] Status probe failed: %s", type(exc).__name__)
+            yield event.plain_result("暂时无法检查客户端，请稍后再试。")
+            return
+        args = self._tail_args(event, "lol状态", "LOL状态")
+        payload = None
+        if (
+            self.archive
+            and self.archive.endpoint
+            and not any(x.lower() in ("文字", "文本", "text") for x in args)
+        ):
+            try:
+                async with self._status_lock:
+                    if not self._status_image or self._status_image[0] != data:
+                        html = await asyncio.to_thread(
+                            render.render_html, "client_status.html", data
+                        )
+                        image = await render.render_image(
+                            self.archive.endpoint,
+                            self.archive.token,
+                            html,
+                            width=960,
+                            timeout_sec=12,
+                            scale_level="high",
+                        )
+                        self._status_image = (data, image)
+                    payload = self._status_image[1]
+            except Exception as exc:
+                logger.warning("[LOL] Status card unavailable: %s", type(exc).__name__)
+        if payload:
+            yield event.chain_result([Image.fromBytes(payload)])
+        else:
+            yield event.plain_result(observer.plain(data))
 
     # ---------------- 战力档案 / 榜单（archive 模块） ----------------
 
@@ -556,7 +615,7 @@ class LolPresencePlugin(Star):
         lowered = text.lower()
         for name in names:
             if lowered.startswith(name.lower()):
-                text = text[len(name):]
+                text = text[len(name) :]
                 break
         return [arg for arg in text.split() if arg.strip()]
 
@@ -605,7 +664,9 @@ class LolPresencePlugin(Star):
                 uri=True,
             )
             conn.row_factory = sqlite3.Row
-            rows = conn.execute("select group_id from groups where enabled = 1").fetchall()
+            rows = conn.execute(
+                "select group_id from groups where enabled = 1"
+            ).fetchall()
             conn.close()
             return [dict(row) for row in rows]
         except sqlite3.Error:
@@ -631,13 +692,23 @@ class LolPresencePlugin(Star):
             yield event.plain_result("刷新榜单需要管理员权限。")
             return
         try:
+            group_id = getattr(event, "get_group_id", lambda: None)()
+            if group_id:
+                members = await self._group_roster(event)
+                if not members:
+                    yield event.plain_result("未能读取本群成员，请稍后重试。")
+                    return
             players = await self.archive.players(force=force)
+            if group_id:
+                players = self.archive.group_view(players, members)
         except Exception as exc:  # noqa: BLE001
             logger.warning("[LOL] archive 数据收集失败: %s", exc)
             yield event.plain_result("战力数据收集失败，请稍后再试。")
             return
         if not players:
-            yield event.plain_result("还没有可用的战力数据：先让群友 /lol 绑定，并确保客户端在线。")
+            yield event.plain_result(
+                "还没有可用的战力数据：先让群友 /lol 绑定，并确保客户端在线。"
+            )
             return
         try:
             group_name = await self._group_display_name(event)
@@ -668,13 +739,23 @@ class LolPresencePlugin(Star):
             yield guard
             return
         try:
+            group_id = getattr(event, "get_group_id", lambda: None)()
+            if group_id:
+                members = await self._group_roster(event)
+                if not members:
+                    yield event.plain_result("未能读取本群成员，请稍后重试。")
+                    return
             players = await self.archive.players()
+            if group_id:
+                players = self.archive.group_view(players, members)
         except Exception as exc:  # noqa: BLE001
             logger.warning("[LOL] archive 数据收集失败: %s", exc)
             yield event.plain_result("战力数据收集失败，请稍后再试。")
             return
         if not players:
-            yield event.plain_result("还没有可用的战力数据：先让群友 /lol 绑定，并确保客户端在线。")
+            yield event.plain_result(
+                "还没有可用的战力数据：先让群友 /lol 绑定，并确保客户端在线。"
+            )
             return
         bot_id = str(event.get_self_id())
         at = next(
@@ -698,11 +779,15 @@ class LolPresencePlugin(Star):
             return
         player = next((p for p in players if str(p.get("qq")) == str(target)), None)
         if player is None:
-            yield event.plain_result("这个人还没有可用的战力数据（可能未绑定或没有战绩）。")
+            yield event.plain_result(
+                "这个人还没有可用的战力数据（可能未绑定或没有战绩）。"
+            )
             return
         try:
             path = await self.archive.render_card(
-                player, await self._group_display_name(event)
+                player,
+                await self._group_display_name(event),
+                **({"peers": players} if group_id else {}),
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("[LOL] archive 档案卡渲染失败: %s", exc)
@@ -715,7 +800,9 @@ class LolPresencePlugin(Star):
             name = player.get("riot_id") or player.get("game_name") or "该群友"
             score = player.get("score")
             details = f"综合战力：{score}/100。" if score is not None else ""
-            yield event.plain_result(f"「{name}」档案图片发送失败。{details}请稍后重试。")
+            yield event.plain_result(
+                f"「{name}」档案图片发送失败。{details}请稍后重试。"
+            )
 
     # ----- 供 commands/ 模块使用的辅助 -----
 
@@ -757,14 +844,15 @@ class LolPresencePlugin(Star):
             return None, f"未找到「{name_args[0]}」的绑定，请让对方先 /lol 绑定"
         return event.get_sender_id(), ""
 
-
     def _onebot_http(self, action: str, params: dict) -> dict | None:
         """调用 SnowLuma 的 OneBot HTTP API（只在本机回环使用）。"""
         import json as _json
         import urllib.request
 
         # data_dir = AstrBot/data/plugin_data/<plugin>；SnowLuma 在 AstrBot 的同级目录。
-        snowluma = self.data_dir.parents[3] / "SnowLuma" / "config" if self.data_dir else None
+        snowluma = (
+            self.data_dir.parents[3] / "SnowLuma" / "config" if self.data_dir else None
+        )
         if snowluma is None or not snowluma.is_dir():
             return None
         server = None
@@ -773,7 +861,7 @@ class LolPresencePlugin(Star):
                 payload = _json.loads(cfg_file.read_text(encoding="utf-8-sig"))
             except (OSError, ValueError):
                 continue
-            for item in ((payload.get("networks") or {}).get("httpServers") or []):
+            for item in (payload.get("networks") or {}).get("httpServers") or []:
                 if item.get("host") and item.get("port"):
                     server = item
                     break
@@ -781,7 +869,11 @@ class LolPresencePlugin(Star):
                 break
         if not server:
             return None
-        url = f"http://{server.get('host')}:{server.get('port')}/"
+        if str(server.get("host")).lower() not in ("0.0.0.0","127.0.0.1","localhost","::","::1"):
+            return None
+        if not str(server.get("port")).isdigit():
+            return None
+        url = f"http://127.0.0.1:{int(server['port'])}/"
         body = _json.dumps(
             {"action": action, "params": params}, ensure_ascii=False
         ).encode("utf-8")
@@ -791,7 +883,8 @@ class LolPresencePlugin(Star):
             headers["Authorization"] = f"Bearer {token}"
         try:
             request = urllib.request.Request(url, data=body, headers=headers)
-            with urllib.request.urlopen(request, timeout=8) as response:
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(request, timeout=5) as response:
                 data = _json.loads(response.read().decode("utf-8"))
         except Exception as exc:  # noqa: BLE001
             logger.debug("[LOL] OneBot API %s 失败：%s", action, exc)
@@ -872,21 +965,95 @@ class LolPresencePlugin(Star):
         self._qq_names_at = now
         return dict(mapping)
 
-    async def group_members(self, event: AstrMessageEvent) -> list[str]:
-        """群成员 QQ 列表；失败时回退为[发送者]。"""
+    async def _group_roster(self, event: AstrMessageEvent) -> dict[str, str]:
+        """Retrieve members through the adapter, with a per-group fallback.
+
+        Args:
+            event: Requesting group event.
+
+        Returns:
+            An empty map when membership cannot be confirmed.
+        """
+        gid = str(event.get_group_id() or "")
+        if not gid:
+            return {}
+        cache = self._group_rosters
+        key = (
+            str(getattr(event, "unified_msg_origin", "")).split(":")[0],
+            str(event.get_self_id()),
+            gid,
+        )
+        at, previous = cache.get(key, (0, {}))
+        if previous and time.monotonic() - at < 90:
+            return previous.copy()
+        roster = {}
+        bot=getattr(event,"bot",None)
+        if gid.isdigit() and callable(getattr(bot,"call_action",None)):
+            try:
+                extra={"self_id":int(key[1])} if key[1].isdigit() else {}
+                items=await asyncio.wait_for(bot.call_action("get_group_member_list",group_id=int(gid),**extra),timeout=4)
+                if isinstance(items,list):
+                    roster={str(m["user_id"]):str(m.get("card") or m.get("nickname") or "").strip() for m in items if isinstance(m,dict) and m.get("user_id")}
+            except Exception as exc:
+                logger.debug("[LOL] Group card lookup unavailable: %s",type(exc).__name__)
         try:
-            group = await event.get_group()
-            if group and getattr(group, "members", None):
-                members = group.members
-                if isinstance(members, dict):
-                    return [str(k) for k in members.keys()]
-                return [
-                    str(getattr(m, "id", getattr(m, "user_id", m))) for m in members
-                ]
-        except Exception:  # noqa: BLE001
-            pass
-        sender = event.get_sender_id()
-        return [sender] if sender else []
+            group = await asyncio.wait_for(event.get_group(), timeout=4) if not roster else None
+            members = getattr(group, "members", None) or []
+            for uid, m in (
+                members.items()
+                if isinstance(members, dict)
+                else (("", m) for m in members)
+            ):
+                if isinstance(m, dict):
+                    uid = uid or m.get("user_id") or m.get("id")
+                    nick = m.get("card") or m.get("nickname") or m.get("name")
+                else:
+                    uid = (
+                        uid
+                        or getattr(m, "user_id", None)
+                        or getattr(m, "id", None)
+                        or (m if isinstance(m, (int, str)) else None)
+                    )
+                    nick = (
+                        getattr(m, "card", None)
+                        or getattr(m, "nickname", None)
+                        or getattr(m, "name", None)
+                    )
+                if uid:
+                    roster[str(uid)] = str(nick or "").strip()
+        except Exception as exc:
+            logger.debug("[LOL] Adapter roster unavailable: %s", type(exc).__name__)
+        if len(roster) < 2 and gid.isdigit():
+            try:
+                items = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        self._onebot_http,
+                        "get_group_member_list",
+                        {"group_id": int(gid)},
+                    ),
+                    timeout=5,
+                )
+                if isinstance(items, list) and items:
+                    roster = {
+                        str(m["user_id"]): str(
+                            m.get("card") or m.get("nickname") or ""
+                        ).strip()
+                        for m in items
+                        if isinstance(m, dict) and m.get("user_id")
+                    }
+            except Exception as exc:
+                logger.debug(
+                    "[LOL] Roster fallback unavailable: %s", type(exc).__name__
+                )
+        if roster:
+            if len(cache) >= 64 and key not in cache:
+                cache.pop(next(iter(cache)))
+            cache[key] = (time.monotonic(), roster.copy())
+        return roster
+
+    async def group_members(self, event: AstrMessageEvent) -> list[str]:
+        """Never silently reduce a group query to just the caller."""
+        return list(await self._group_roster(event))
 
     # ----- 帮助与群开关 -----
 

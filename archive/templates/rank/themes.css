@@ -1,147 +1,126 @@
-/* Ionia — gilded paper edges, ink peaks and a restrained blossom accent. */
-[data-theme="ionia"] .board {
-  --signal:#d6b572; --value:#f0d9a2;
-  background:radial-gradient(ellipse at 0 0,#291a27 0,transparent 42%),radial-gradient(ellipse at 100% 2%,#122d2c 0,transparent 41%),#0a1014;
+/* The shared geometry never changes with the edition. */
+[data-theme=ionia]{
+ --bg:#0b141b;--deep:#0d171c;--hot:#f0cc9c;--quiet:#aec2c5;--surface:#13232d;
+ --title-ink:#f5b6c8;--corner:8px;--tier-a:#85d4bd;--tier-b:#87aada;--tier-c:#c0a6b6;--tier-d:#d7818b;
 }
-[data-theme="ionia"] :is(.head,.podium-card,.tier-anchor,.tier-rows) {clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
-[data-theme="ionia"] .head {border:1px solid #705d42;background:linear-gradient(105deg,#18252b,#0d141b);box-shadow:inset 0 0 0 4px #111b21}
-[data-theme="ionia"] .with-cover {--cover-edge:#0a1014}
-[data-theme="ionia"] h1 {color:#f3efe6;background:linear-gradient(100deg,#fff7ea 0,#efcf89 75%);background-clip:text;-webkit-text-fill-color:transparent}
-[data-theme="ionia"] .head-seam i {background:#173c39;box-shadow:inset 0 0 0 1px #38c6b6}
-[data-theme="ionia"] .podium-card {background:repeating-linear-gradient(124deg,transparent 0 22px,#d6b57207 22px 23px),linear-gradient(152deg,#19242e,#10181e)}
-[data-theme="ionia"] .p1 {box-shadow:inset 0 0 0 3px #d6b57229;background:radial-gradient(ellipse at top right,#442637,transparent 60%),#151d23}
-[data-theme="ionia"] .chip.title {border-left:3px solid #d6b572;border-radius:2px;background:#232521}
-[data-theme="ionia"] .bar i {background:linear-gradient(90deg,var(--tier-ink),#dac295)}
-[data-theme="ionia"] .bar i::after {content:"";position:absolute;right:0;width:3px;height:100%;background:#ffedbf;box-shadow:0 0 5px #efd899}
-[data-theme="ionia"] [data-tier="D"] {--paper:#21151a;--tier-ink:#e18089}
-[data-theme="ionia"] [data-tier="D"] .tier-anchor {background:repeating-linear-gradient(135deg,#341d24 0 7px,#21151a 7px 15px)}
-
-/* Demacia — temple blue, limestone faces and engraved gold rules. */
-[data-theme="demacia"] .board {--signal:#845a21;--value:#604016;background:repeating-linear-gradient(45deg,#172b4810 0 1px,transparent 1px 36px),#efece6}
-[data-theme="demacia"] :is(.head,.p1,.footer) {--ink:#faf6ed;--dim:#bdcade;--signal:#efcc80;--value:#ffe3a8;--line:#b8924670;--win:#8fdfa5;--lose:#c2cad7;background:#0f1c34;color:var(--ink)}
-[data-theme="demacia"] .head {border:2px solid #b89246;box-shadow:inset 0 0 0 5px #0f1c34,inset 0 0 0 6px #b8924680}
-[data-theme="demacia"] .with-cover {--cover-edge:#0f1c34}
-[data-theme="demacia"] .podium-card {border:1px solid #b4a98d;box-shadow:inset 0 0 0 3px var(--paper),inset 0 0 0 4px #b8924660}
-[data-theme="demacia"] .podium-card.p1 {--tier-ink:#efcc80;border-color:#d5aa59;box-shadow:inset 0 0 0 3px #0f1c34,inset 0 0 0 4px #b8924680;background:linear-gradient(90deg,#263c59 0 3%,#0f1c34 3% 97%,#263c59 97%)}
-[data-theme="demacia"] .p3 {border-color:#b77846}
-[data-theme="demacia"] .head-seam i {background:#b89246}
-[data-theme="demacia"] .chip.title {background:#0f1c34;color:#f4d18a;border-color:#b89246}
-[data-theme="demacia"] .bar {background:#dcd5c5;box-shadow:inset 0 0 0 1px #9e8c69}
-[data-theme="demacia"] .bar i {background:linear-gradient(90deg,#96702b,#dfc178)}
-[data-theme="demacia"] .bar::after {content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),#45381791 calc(25% - 1px) 25%)}
-[data-theme="demacia"] .tier-anchor {border:1px solid #b5aa91;box-shadow:inset 0 0 0 3px var(--paper),inset 0 0 0 4px #b8924666}
-[data-theme="demacia"] [data-tier="D"] {--paper:#f5e4df;--tier-ink:#a63035}
-[data-theme="demacia"] [data-tier="D"] .tier-anchor {border-color:#a63035}
-
-/* Dark Souls — burnt stone, copper inlays and boss health bars. */
-[data-theme="darksouls"] .board {font-family:var(--font-serif);--signal:#b88b4a;--value:#ecbe79;background:radial-gradient(ellipse at 50% 105%,#391b10 0,#090808 53%)}
-[data-theme="darksouls"] .head {border:1px solid #604f3c;background:linear-gradient(112deg,#1a1512,#0d0b09);box-shadow:inset 0 0 0 3px #090808,inset 0 0 0 4px #5a4a36}
-[data-theme="darksouls"] .with-cover {--cover-edge:#100c0a}
-[data-theme="darksouls"] h1 {letter-spacing:.14em;color:#e5dec9;text-shadow:0 2px #000}
-[data-theme="darksouls"] .head-seam i {border-radius:0;background:#bd7642}
-[data-theme="darksouls"] .podium-card {background:linear-gradient(140deg,#1d1814,#110f0e);box-shadow:inset 0 0 0 3px #100e0d,inset 0 0 0 4px #5a4a36a6}
-[data-theme="darksouls"] .p1 {background:radial-gradient(ellipse at bottom,#48251a,#151210 73%);box-shadow:inset 0 0 0 3px #120f0f,inset 0 0 0 4px #b88b4a80}
-[data-theme="darksouls"] .podium-card::before {content:"";position:absolute;inset:5px;pointer-events:none;background:conic-gradient(from 45deg,#b88b4a 25%,transparent 0) left top/6px 6px no-repeat,conic-gradient(from 135deg,#b88b4a 25%,transparent 0) right top/6px 6px no-repeat,conic-gradient(from 315deg,#b88b4a 25%,transparent 0) left bottom/6px 6px no-repeat,conic-gradient(from 225deg,#b88b4a 25%,transparent 0) right bottom/6px 6px no-repeat}
-[data-theme="darksouls"] .chip.title {border-inline:0;border-block:1px solid #7f664a;background:transparent;letter-spacing:.08em}
-[data-theme="darksouls"] .bar {height:6px;background:#090707;border-block:1px solid #715333}
-[data-theme="darksouls"] .bar i {background:linear-gradient(90deg,#641e16,#df6027 76%,#da9f59)}
-[data-theme="darksouls"] .tier-anchor {background:#211a15;border:1px solid #68513b;box-shadow:none}
-[data-theme="darksouls"] [data-tier="D"] {--paper:#1c1010;--tier-ink:#d87565}
-[data-theme="darksouls"] [data-tier="D"] .tier-anchor {background:#271312;border-color:#813934}
-
-/* AI Moe — comic framing, six submitted portraits and molded energy cells. */
-[data-theme="ai_moe"] .board {--heading-font:var(--font-sans);--signal:#22675f;--value:#181d31;--line:#181d3138;--paper:#fff;--win:#087957;--lose:#596477;--corner:0;background:radial-gradient(circle,#181d3119 1px,transparent 1.4px) 0 0/16px 16px,#f3f6fb}
-[data-theme="ai_moe"] .head {grid-template-columns:minmax(0,1fr) auto auto;gap:18px;background:#fff;border:2px solid #181d31;box-shadow:4px 4px #181d31;padding:23px 20px}
-[data-theme="ai_moe"] h1 {font-size:45px;letter-spacing:-.035em}
-[data-theme="ai_moe"] h1 em {color:#266fc1}
-[data-theme="ai_moe"] .sub {color:#3255af}
-[data-theme="ai_moe"] .head-seam {color:#181d31}
-[data-theme="ai_moe"] .mascot-deck {display:grid;justify-items:center;gap:5px}
-[data-theme="ai_moe"] .mascot-deck>b {background:#181d31;color:#ffe135;font-size:10px;padding:3px 9px;transform:rotate(-4deg)}
-[data-theme="ai_moe"] .mascot-deck>div {display:flex;gap:3px}
-[data-theme="ai_moe"] .mascot {background:#fff;border:2px solid #181d31;box-shadow:2px 2px #181d31;border-radius:10px;transform:rotate(-4deg)}
-[data-theme="ai_moe"] .mascot:nth-child(even) {transform:rotate(4deg)}
-[data-theme="ai_moe"] .mascot img {object-position:center 14%}
-[data-theme="ai_moe"] .mascot[data-mascot="S"] img {object-position:center top;transform:scale(1.85);transform-origin:50% 0}
-[data-theme="ai_moe"] .podium-card {border:2px solid #181d31;box-shadow:4px 4px #181d31;background:linear-gradient(150deg,color-mix(in srgb,var(--tier-ink) 18%,white),white 30%)}
-[data-theme="ai_moe"] .p1 {background:linear-gradient(135deg,#c1f0e2,white 43%);border-color:#181d31}
-[data-theme="ai_moe"] .p1 .score-v {color:#087957}
-[data-theme="ai_moe"] .medal,[data-theme="ai_moe"] .rank-num,[data-theme="ai_moe"] .tier-badge,[data-theme="ai_moe"] .letter,[data-theme="ai_moe"] .bar {transform:skewX(-10deg)}
-[data-theme="ai_moe"] :is(.medal,.rank-num,.tier-badge,.letter)>* {display:inline-block;transform:skewX(10deg)}
-[data-theme="ai_moe"] :is(.medal,.rank-num,.tier-badge) {color:#ffe135;background:#181d31}
-[data-theme="ai_moe"] .chip.title {border:1px solid #181d31;border-radius:3px;background:#ffe135;color:#181d31}
-[data-theme="ai_moe"] .bar {border:1px solid #181d31;background:#e3e6ef;overflow:hidden}
-[data-theme="ai_moe"] .bar::after {content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(12.5% - 1px),white calc(12.5% - 1px) 12.5%)}
-[data-theme="ai_moe"] [data-tier="A"] .bar i {background:linear-gradient(90deg,#4e86f7,#9b72cb,#e66694)}
-[data-theme="ai_moe"] .tier-anchor {grid-template-columns:41px minmax(0,1fr);grid-template-areas:"art grade" "art name" "art count" "sticker sticker";gap:1px 2px;padding:7px 4px;border:1px solid #181d31;background:color-mix(in srgb,var(--tier-ink) 20%,white);box-shadow:2px 2px #181d31}
-[data-theme="ai_moe"] .tier-anchor .mascot {grid-area:art;align-self:center;width:38px;height:42px}
-[data-theme="ai_moe"] .tier-anchor .mascot-vector {width:100%;height:100%}
-[data-theme="ai_moe"] .tier-anchor .letter {grid-area:grade;font-size:17px}
-[data-theme="ai_moe"] .tier-anchor .tname {grid-area:name;font-size:10px}
-[data-theme="ai_moe"] .tier-anchor .count {grid-area:count}
-[data-theme="ai_moe"] .tier-anchor .sticker {grid-area:sticker;margin-top:4px}
-[data-theme="ai_moe"] .sticker {background:#181d31;color:#fff;font-size:8px;line-height:1.25;text-align:center;padding:2px 4px;max-width:80px}
-[data-theme="ai_moe"] .tier-note .sticker {max-width:none;font-size:10px}
-[data-theme="ai_moe"] .tier-note .mascot.small {width:35px;height:35px}
-[data-theme="ai_moe"] .tier-note .mascot-vector {width:100%;height:100%}
-[data-theme="ai_moe"] [data-tier="D"] .tier-anchor {background:repeating-linear-gradient(-45deg,#ffe135 0 4px,#181d31 4px 8px) bottom/100% 5px no-repeat,#ffe6ed;padding-bottom:10px}
-[data-theme="ai_moe"] .tier-rows {box-shadow:inset 0 0 0 1px #181d31,2px 2px #181d31}
-[data-theme="ai_moe"] .footer {border-block-start:2px solid #181d31}
-[data-theme="ai_moe"] .thead {background:#181d31;color:#fff}
-
-/* Arcane — gold gaugework at the summit, shimmer pipes in the undercity. */
-[data-theme="arcane"] .board {--signal:#dcb465;--corner:5px;--value:#f0d89a;background:radial-gradient(ellipse at 100% 0,#164350,transparent 42%),radial-gradient(ellipse at 10% 100%,#34172b,transparent 49%),linear-gradient(#091320 20%,#101c18)}
-[data-theme="arcane"] :is(.head,.podium-card,.tier-anchor) {border:1px solid #a7803f;background:radial-gradient(circle,#dbb378 0 2px,transparent 3px) 5px 5px/7px 7px no-repeat,radial-gradient(circle,#dbb378 0 2px,transparent 3px) calc(100% - 5px) calc(100% - 5px)/7px 7px no-repeat,linear-gradient(130deg,#182c40,#101b2a)}
-[data-theme="arcane"] .head {box-shadow:inset 0 0 0 5px #b48a3d30}
-[data-theme="arcane"] .with-cover {--cover-edge:#101b2a}
-[data-theme="arcane"] h1 {color:#ffe4ae}
-[data-theme="arcane"] .p1 {border-color:#70e1d2;box-shadow:inset 0 0 20px #0ac8b943;background:radial-gradient(ellipse at top,#1e4c60,#122333 70%)}
-[data-theme="arcane"] .chip.title {border-color:#a17d4b;border-inline:3px double #c89b3c;background:#313132}
-[data-theme="arcane"] .bar {height:9px;border:1px solid #ba985f;border-inline-width:3px;border-radius:4px;background:#08121a}
-[data-theme="arcane"] .bar i {background:linear-gradient(#aeffff,var(--tier-ink) 42%,#25746e);box-shadow:0 0 7px #0ac8b98a}
-[data-theme="arcane"] [data-tier="C"] {--paper:#17291e;--value:#a1e3a8;--line:#38624e}
-[data-theme="arcane"] [data-tier="D"] {--paper:#261722;--value:#ffb6e0;--line:#82415e}
-[data-theme="arcane"] :is([data-tier="C"],[data-tier="D"]) .tier-anchor {background:var(--paper);border-color:var(--line)}
-[data-theme="arcane"] [data-tier="D"] .bar i {background:linear-gradient(#ffd0fb,#e62e9d,#632041);box-shadow:0 0 8px #e62e9d}
-[data-theme="arcane"] .head-seam i {background:#10555d;border-color:#54d6d2}
-
-/* Hong Kong racing form — letterpress rules, ruled odds, seal impressions. */
-[data-theme="horseracing"] .board {font-family:var(--font-serif);--signal:#8f1d14;--value:#8f1d14;--line:#17171750;background:repeating-linear-gradient(0deg,#6b4e2410 0 1px,transparent 1px 5px),#f2ebd9}
-[data-theme="horseracing"] .head {border-block:7px double #171717;padding-left:57px}
-[data-theme="horseracing"] .head::before,[data-theme="horseracing"] .head.with-cover::before {content:"第百局特刊";writing-mode:vertical-rl;position:absolute;inset:29px auto auto 12px;font-weight:900;letter-spacing:.26em;border:1px solid #171717;padding:5px 3px;background:#f2ebd9;z-index:1}
-[data-theme="horseracing"] .cover-art {width:63%;mix-blend-mode:multiply;opacity:.72;mask-image:linear-gradient(90deg,transparent,#000 40%,#000 65%,transparent)}
-[data-theme="horseracing"] .head h1 {font-size:57px;letter-spacing:.08em}
-[data-theme="horseracing"] .head::after {content:"戰力\A 馬經";white-space:pre;position:absolute;right:146px;bottom:19px;border:3px double #9e281c;color:#9e281c;font:900 16px/1.1 var(--font-serif);text-align:center;padding:5px;transform:rotate(-7deg)}
-[data-theme="horseracing"] .head-seam {margin-block:7px 12px;color:#171717}
-[data-theme="horseracing"] .podium-card {border:1px solid #171717;box-shadow:inset 0 -3px #171717}
-[data-theme="horseracing"] .p1 {border:3px solid #c42b1c;box-shadow:inset 0 -3px #c42b1c}
-[data-theme="horseracing"] .p1 .place-caption {justify-self:start;border:2px solid #c42b1c;color:#c42b1c;padding:2px 6px;transform:rotate(-8deg)}
-[data-theme="horseracing"] .place-caption {font-family:var(--font-serif);font-size:13px}
-[data-theme="horseracing"] .chip.title {background:#9b2318;color:#fff8e9;border:0}
-[data-theme="horseracing"] .bar {background:repeating-linear-gradient(45deg,#d0bda5 0 1px,#eee1cb 1px 5px);border:1px solid #171717}
-[data-theme="horseracing"] .bar i {background:repeating-linear-gradient(45deg,#76251a 0 2px,#a33525 2px 5px)}
-[data-theme="horseracing"] .thead {background:#171717;color:#f2ebd9}
-[data-theme="horseracing"] .tier-anchor {box-shadow:none;border:2px solid #171717}
-[data-theme="horseracing"] .stamp-seal {border:2px double currentColor;padding:1px 4px;transform:rotate(-6deg);font-family:var(--font-serif)}
-[data-theme="horseracing"] .tier-rows {box-shadow:inset 1px 0 #171717,inset -1px 0 #171717}
-[data-theme="horseracing"] .trow:nth-child(even) {background:#e9dfc54f}
-[data-theme="horseracing"] .footer {border-top:4px double #171717}
-
-/* VCT — chamfered video panels, fixed ten-cell telemetry tracks. */
-[data-theme="vct"] .board {--heading-font:var(--font-sans);--signal:#ff4655;--value:#ece8e1;--avatar-radius:0;background:repeating-linear-gradient(119deg,transparent 0 145px,#ff46550f 145px 147px,transparent 147px 204px),#0f1923}
-[data-theme="vct"] .head {background:#172430;border-left:5px solid #ff4655;clip-path:polygon(0 0,calc(100% - 24px) 0,100% 24px,100% 100%,0 100%)}
-[data-theme="vct"] .with-cover {--cover-edge:#0f1923}
-[data-theme="vct"] h1 {letter-spacing:-.035em;font-style:italic}
-[data-theme="vct"] h1 em {color:#ff4655}
-[data-theme="vct"] .head-seam i {width:22px;transform:skewX(-36deg);border:0;background:#ff4655}
-[data-theme="vct"] .podium-card {border:0;border-top:4px solid #ece8e1;clip-path:polygon(0 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%)}
-[data-theme="vct"] .podium-card.p1 {border-color:#ff4655;background:linear-gradient(120deg,#382733,#172430 62%)}
-[data-theme="vct"] .podium-card::before,[data-theme="vct"] .tier-anchor::before {content:attr(data-place);position:absolute;z-index:-1;right:7px;top:13px;font:italic 900 115px/1 var(--font-num);color:#ece8e114}
-[data-theme="vct"] .tier-anchor::before {content:attr(data-wm);top:22%;right:-10px;font-size:30px;transform:rotate(-62deg);white-space:nowrap}
-[data-theme="vct"] .medal,[data-theme="vct"] .chip.title {background:#ff4655;color:#141b24;font-weight:900}
-[data-theme="vct"] .bar {height:10px;background:#2a3d4b}
-[data-theme="vct"] .bar i {background:var(--tier-ink)}
-[data-theme="vct"] .bar::after {content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),var(--paper) calc(10% - 2px) 10%)}
-[data-theme="vct"] [data-tier="D"] {--paper:#291821;--tier-ink:#e75d65}
-[data-theme="vct"] [data-tier="D"] .warning {background:#991b1b;color:#fff;padding:2px 4px;clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%)}
-[data-theme="vct"] .footer {border-top:3px solid #ff4655}
+[data-theme=ionia] .board{background:linear-gradient(135deg,#0b141b 24%,#12292d 55%,#151521 98%)}
+[data-theme=ionia] .podium-card{border-radius:58px 58px 6px 6px;box-shadow:inset 0 0 0 5px var(--surface),inset 0 0 0 6px var(--faint)}
+[data-theme=ionia] .place{left:25px;top:29px}
+[data-theme=ionia] .tier-badge{right:23px;top:32px}
+[data-theme=ionia] .p1 .tier-badge{top:68px;right:17px}
+[data-theme=ionia] .p1{background:linear-gradient(#53394b,#352331 58%,#1a1d28)}
+[data-theme=ionia] .trow .bar i{background:linear-gradient(90deg,var(--tone),#f0cc9c)}
+[data-theme=ionia] .tier-anchor{border-radius:44px 44px 8px 8px}
+[data-theme=ionia] h2{color:#f6d6dc}
+[data-theme=ionia] .letter{font-style:italic}
+[data-theme=demacia]{
+ --deep:#f8f6ed;--bg:#f0ede5;--hot:#805612;--medal-ink:#1e3865;--tier-ink:#17315c;
+ --surface:#fffef9;--quiet:#506077;--corner:2px;--lose:#75514a;--tier-c:#8696ae;--tier-a:#416796;--tier-d:#a15f56;
+}
+[data-theme=demacia] .heading{color:#122a50}
+[data-theme=demacia] .podium-card{border:3px double var(--metal);box-shadow:0 8px 16px #77684815}
+[data-theme=demacia] .p1{--medal-ink:#ffe6aa;--text:#fff;--quiet:#d6e0f0;--hot:#ffe6aa;--win:#98e9cf;--lose:#edd4be;--surface:#233953;background:linear-gradient(150deg,#2d476e,#10203a)}
+[data-theme=demacia] .tier-anchor{box-shadow:inset 0 0 0 3px var(--bg),inset 0 0 0 4px var(--tone)}
+[data-theme=demacia] .section-title{color:#192d4c}
+[data-theme=demacia] .table-heading{background:#1d3456;color:white}
+[data-theme=demacia] .tier-group{margin-top:10px}
+[data-theme=darksouls]{
+ --deep:#100e0c;--bg:#120f0e;--hot:#e8b67a;--surface:#201b18;--corner:0;--quiet:#c4b6a6;
+ --win:#ffbf78;--lose:#bcafa3;--tier-a:#caac73;--tier-b:#d4c4b4;--tier-c:#b69e88;--tier-d:#f27042;
+}
+[data-theme=darksouls] .board{background:radial-gradient(ellipse 90% 500px at 60% 20%,#43230f,transparent)}
+[data-theme=darksouls] h1{color:#f9ead1;text-shadow:0 1px 32px #e36122}
+[data-theme=darksouls] .p1{border-color:#db8049;box-shadow:inset 0 -4px #a84c22,0 0 32px #ff5a1620}
+[data-theme=darksouls] .podium-card{border-left:none;border-right:none;background:linear-gradient(180deg,#3d3026,#191512)}
+[data-theme=darksouls] .tier-anchor{background:none;border-top:1px solid var(--tone);border-bottom:1px solid var(--tone)}
+[data-theme=darksouls] .bar,[data-theme=darksouls] .bar i{border-radius:0}
+[data-theme=darksouls] .bar i{background:linear-gradient(90deg,#aa4422,var(--metal,var(--tone)))}
+[data-theme=darksouls] h2{letter-spacing:8px}
+[data-theme=darksouls] .number{font-family:Georgia,serif}
+[data-theme=ai_moe]{
+ --display:var(--font-sans);--bg:#f4f2ff;--surface:#fff;--deep:#fff;
+ --text:#261e47;--hot:#5a37bc;--medal-ink:#3f3380;--tier-ink:#31225c;--lose:#944359;
+ --win:#007560;--quiet:#615a80;--corner:22px;--faint:#dbd7ef;--tier-a:#8670ed;--tier-b:#4b93db;--tier-c:#df8957;--tier-d:#bc79a4;
+}
+[data-theme=ai_moe] .board{background:radial-gradient(#c7bce856 1.5px,transparent 1.5px) 0 0/14px 14px}
+[data-theme=ai_moe] .head{height:490px;background:linear-gradient(135deg,#fff5fc,#e0e1ff)}
+[data-theme=ai_moe] .cover-art{height:294px;object-position:50% 31%}
+[data-theme=ai_moe] .heading{width:auto;padding:24px 40px 0;position:absolute;top:248px;left:0;right:0;display:grid;grid-template-columns:1fr auto;align-items:center}
+[data-theme=ai_moe] .head::before{background:linear-gradient(0deg,var(--bg) 9%,#f6edff 36%,transparent 59%)}
+[data-theme=ai_moe] .heading h1{font-size:66px;margin:0;grid-area:1/1/3/2}
+[data-theme=ai_moe] h1 em{font:900 italic 82px/1 var(--num);color:#693cdd}
+[data-theme=ai_moe] .folio{display:none}
+[data-theme=ai_moe] .subhead{justify-content:end;font-size:22px}
+[data-theme=ai_moe] .scope{text-align:right;margin:0}
+[data-theme=ai_moe] .podium-card,[data-theme=ai_moe] .tier-rows,[data-theme=ai_moe] .tier-anchor{border:2px solid #372863;box-shadow:4px 5px #c7bef0}
+[data-theme=ai_moe] .p1{background:linear-gradient(155deg,#fff0ae 0%,#fffbed 72%)}
+[data-theme=ai_moe] .number{padding:4px 10px 0;transform:skew(-7deg);background:#30205f;color:white;font-style:italic;border-radius:4px}
+[data-theme=ai_moe] .p1 .number{color:#ffe370}
+[data-theme=ai_moe] .tier-badge{top:10px}
+[data-theme=ai_moe] .chip{color:#372362;background:#ffe68c;border-radius:40px}
+[data-theme=ai_moe] .letter{font-family:var(--num);font-style:italic;font-size:39px}
+[data-theme=ai_moe] .mascot{border:2px solid var(--tone)}
+[data-theme=ai_moe] .tier-anchor .count{display:none}
+[data-theme=ai_moe] .mascot[data-mascot=S] img{object-position:50% 6%}
+[data-theme=ai_moe] .thead{color:#43327a;margin-inline:2px}
+[data-theme=ai_moe] .p1 .tier-badge{top:14px;right:10px}
+[data-theme=ai_moe] .p1 .place{left:10px}
+[data-theme=ai_moe] .p1 .place span+span{margin-top:16px}
+[data-theme=ai_moe] .with-cover ~ * .mascot[data-source=local]::after{content:"";position:absolute;inset:0;background:var(--crew) var(--pos) 35% / 534% auto no-repeat}
+[data-theme=arcane]{
+ --deep:#061923;--bg:#081924;--surface:#0e2635;--hot:#ebc381;--quiet:#b4cdd4;--title-ink:#89ede0;
+ --tier-a:#50dad0;--tier-b:#67b3db;--tier-c:#ac96e8;--tier-d:#dc89b0;--corner:2px;--win:#63e8d0;
+}
+[data-theme=arcane] .board{background:linear-gradient(135deg,#081924 23%,#102d38 52%,#161a31)}
+[data-theme=arcane] .podium-card{border-top:5px double var(--metal);border-bottom:5px double var(--metal);border-radius:2px 2px 36px 36px}
+[data-theme=arcane] .p1{background:radial-gradient(ellipse at 50% 0%,#146570,#113441 65%,#0e2635)}
+[data-theme=arcane] .tier-anchor{border:1px solid var(--tone);box-shadow:inset 0 0 0 5px var(--surface),inset 0 0 0 6px var(--faint)}
+[data-theme=arcane] .bar i{box-shadow:0 0 9px var(--tone)}
+[data-theme=arcane] .tier-rows{border-block:1px solid color-mix(in srgb,var(--tone) 44%,transparent)}
+[data-theme=horseracing]{
+ --bg:#f3ebd9;--deep:#f3ebd9;--surface:#fcf6e9;--hot:#a92519;--medal-ink:#24221d;--tier-ink:#231e19;
+ --corner:0;--faint:#322d2850;--edge:1px solid #2d221d66;
+}
+[data-theme=horseracing] .board{background:repeating-linear-gradient(0deg,#a5926e0a 0 2px,transparent 2px 4px)}
+[data-theme=horseracing] .head{border-top:10px double #211d19}
+[data-theme=horseracing] .heading{padding-top:30px}
+[data-theme=horseracing] h1{font-size:94px;letter-spacing:8px;margin:5px 0}
+[data-theme=horseracing] h1 span{color:var(--hot)}
+[data-theme=horseracing] .podium-card{border:2px solid;border-top-width:6px}
+[data-theme=horseracing] .p1{--medal-ink:#a32116;border-color:var(--hot)}
+[data-theme=horseracing] .number{font-family:Georgia,serif}
+[data-theme=horseracing] .chip{background:#24211d;color:#fbf6eb;border-radius:0}
+[data-theme=horseracing] .section-title{border-top:5px double;padding-top:12px}
+[data-theme=horseracing] .table-heading{background:var(--text);color:var(--surface);margin-bottom:8px}
+[data-theme=horseracing] .tier-rows,[data-theme=horseracing] .tier-anchor{border:1px solid}
+[data-theme=horseracing] .thead{margin-inline:1px}
+[data-theme=horseracing] .tier-anchor{background:var(--surface)}
+.seal{font:900 16px var(--font-serif);color:#b12919;border:2px solid;transform:rotate(-8deg);padding:2px 5px;margin:5px 0}
+[data-theme=horseracing] .trow:nth-child(even){background:#f4ecdb}
+[data-theme=horseracing] .bar,[data-theme=horseracing] .bar i{border-radius:0}
+[data-theme=horseracing] .bar i{background:repeating-linear-gradient(130deg,currentColor 0 4px,transparent 4px 6px)}
+[data-theme=vct]{
+ --deep:#0b131c;--bg:#0b131c;--surface:#172531;--quiet:#b3c0cb;--display:var(--font-sans);
+ --hot:#ff6374;--lose:#ffadb0;--corner:0;--tier-c:#94a8c2;--tier-d:#ff6374;
+}
+[data-theme=vct] h1,[data-theme=vct] h2,[data-theme=vct] .score-v,[data-theme=vct] .number,[data-theme=vct] .letter{font-family:var(--num);font-style:italic;font-weight:900}
+[data-theme=vct] h1 em{font:900 italic 98px/1 var(--num);color:#ff485d}
+[data-theme=vct] .podium-card{border:none;border-bottom:6px solid var(--metal)}
+[data-theme=vct] .p1{--metal:white;--text:#fff;--hot:#fff;--quiet:#fff;--win:#fff;--lose:#fff;background:linear-gradient(155deg,#ec364d,#a31b38)}
+[data-theme=vct] .p1 .portrait .ava,[data-theme=vct] .crowned .ava{border-radius:50%;box-shadow:none}
+[data-theme=vct] .portrait .ava,[data-theme=vct] .trow .ava{border-radius:4px}
+[data-theme=vct] .place span+span{font:700 14px var(--num)}
+[data-theme=vct] .bar,[data-theme=vct] .bar i{border-radius:0}
+[data-theme=vct] .trow:nth-child(even){background:#1c2c3a}
+[data-theme=vct] .tier-anchor{background:var(--tone);color:#111c28;--tier-ink:#111c28;--quiet:#111c28;clip-path:polygon(0 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%)}
+[data-theme=vct] .chip{background:#334653;color:white;border-radius:0}
+[data-theme=vct] .p1 .chip{color:#0b131c;background:#fff}
+[data-theme=vct] .section-title{border-left:10px solid var(--hot);padding-left:15px}
+html:not([data-theme=ai_moe]) .podium-card .portrait::after{content:"";position:absolute;inset:-39% -36% -32%;background:var(--laurel,none) center/contain no-repeat;filter:drop-shadow(0 3px 5px #0004)}
+html:not([data-theme=ai_moe]) .podium-card .portrait .ava{border-radius:50%;outline:none;box-shadow:0 0 0 1px var(--metal)}
+html:not([data-theme=ai_moe]) .podium-card:not(.p1) .portrait{width:80px;top:-34px}
+html:not([data-theme=ai_moe]) .podium-card.p2 .portrait::after{filter:grayscale(.92) brightness(1.12) drop-shadow(0 3px 5px #0003)}
+html:not([data-theme=ai_moe]) .podium-card.p3 .portrait::after{filter:sepia(.85) saturate(1.6) brightness(.91) drop-shadow(0 3px 5px #0003)}
+html:not([data-theme=ai_moe]) .podium-card:not(.p1) .tier-badge{top:50px;right:12px}
+html[data-theme=ionia] .podium-card .portrait::after{transform:translateX(-2%)}
+html[data-theme=horseracing] .podium-card .portrait::after{transform:translateY(2%)}

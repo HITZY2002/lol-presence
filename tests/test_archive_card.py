@@ -130,3 +130,59 @@ def test_archive_image_extension_matches_payload(tmp_path, monkeypatch, fmt, suf
     assert path.suffix == suffix
     with Image.open(path) as img:
         assert img.format == fmt
+
+
+def test_group_rankings_use_only_members(tmp_path):
+    from copy import deepcopy
+    service=ArchiveService.__new__(ArchiveService)
+    service.score_mode="balanced"
+    service.adjust={}
+    service.floors={}
+    players=[{"qq":"1","qq_name":"unrelated","game_name":"one","rank_no":2,"teammates":[{"qq":"2","name":"foreign","count":5},{"qq":"3","name":"x","count":1}]},{"qq":"2","game_name":"two","rank_no":1},{"qq":"3","game_name":"three","rank_no":3}]
+    before=deepcopy(players)
+    group=service.group_view(players,{"1":"Member","3":"Peer"})
+    assert len(group)==2 and all(p["rank_total"]==2 for p in group)
+    assert group[0]["qq_name"]=="Member"
+    assert group[0]["teammates"]==[{"qq":"3","name":"Peer","count":1}]
+    assert players==before
+    assert [p["rank_no"] for p in group]==[1,2]
+
+
+@pytest.mark.asyncio
+async def test_group_members_do_not_fall_back_to_sender():
+    plugin=LolPresencePlugin.__new__(LolPresencePlugin)
+    plugin._group_rosters={}
+    plugin._onebot_http=lambda *a:None
+    event=SimpleNamespace(get_group_id=lambda:'1',get_self_id=lambda:'2',get_group=AsyncMock(side_effect=TimeoutError))
+    assert not await plugin.group_members(event)
+    plugin._onebot_http=lambda *a:[{"user_id":9,"nickname":"peer"},{"user_id":3,"card":"member"}]
+    assert await plugin._group_roster(event)=={'9':'peer','3':'member'}
+    event.get_group_id=lambda:'2'
+    plugin._onebot_http=lambda *a:[]
+    assert not await plugin.group_members(event)
+
+
+def test_pending_rows_are_separate_and_cannot_displace_real_players():
+    from astrbot_plugin_lol_presence.archive import rank_view
+    service=ArchiveService.__new__(ArchiveService)
+    service.score_mode="balanced"
+    service.adjust={}
+    service.floors={}
+    rows=[{"qq":"1","source":"none","games":0,"score":100,"rank_no":1},
+          {"qq":"2","source":"live","games":22,"score":73,"rank_no":2},
+          {"qq":"3","source":"index","games":8,"score":80,"rank_no":3},
+          {"qq":"4","source":"none","games":0,"hexdata":{"score":1900}}]
+    scoped=service.group_view(rows,{str(i):f"Player {i}" for i in range(1,5)})
+    assert [p["rank_no"] for p in scoped]==[1,2,None,None]
+    assert all(p["rank_total"]==2 for p in scoped)
+    assert scoped[-1]["score"] is None
+    for theme in rank_themes.THEME_KEYS:
+        for batch in (scoped,scoped[2:],scoped[:1]+scoped[2:]):
+            context=rank_view.build_rank_context(batch,theme_name=theme)
+            html=render.render_html("lol_rank.html",context)
+            assert len(context["podium"])==len(batch)-2
+            assert html.count('data-player=')==len(batch)
+            assert "战力待定" in html
+        card=presentation.card_context(rows[0],theme_name=theme)
+        assert not card["laurel"] and not card["eligible"]
+        assert card["player"]["rank_no"] is None and card["player"]["score"] is None

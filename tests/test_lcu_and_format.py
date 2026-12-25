@@ -363,3 +363,19 @@ def test_queue_names():
     assert queue_name(420) == "单双排"
     assert queue_name(450) == "极地大乱斗"
     assert queue_name(None) == "匹配"
+
+
+@pytest.mark.asyncio
+async def test_empty_roster_on_login_requires_confirmation():
+    from unittest.mock import AsyncMock
+    provider=LcuPresenceProvider(LcuCredentials("127.0.0.1",1,"x"))
+    provider.set_monitored({"P1"})
+    provider.client.get=AsyncMock(return_value=[])
+    assert not await provider.snapshot()
+    assert not provider.roster_ready
+    provider._empty_since-=61
+    assert not await provider.snapshot()
+    provider.client.get=AsyncMock(side_effect=lambda p:[] if p==provider.FRIENDS_PATH else {"puuid":"observer"})
+    states=await provider.snapshot()
+    assert states[0].raw_game_status=="not_friend"
+    assert provider.roster_ready

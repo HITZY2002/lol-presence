@@ -3,105 +3,95 @@
 <head>
 <meta charset="utf-8">
 <title>本群 LOL 战力榜</title>
-<style>:root { {{ theme.vars_css|safe }} }</style>
-<style>{% include "rank/base.css" %}</style>
-<style>{% include "rank/themes.css" %}</style>
+<style>:root { {{ theme.vars_css|safe }} {% if laurel %}--laurel:url("{{ laurel }}");{% endif %}{% if theme.key == 'ai_moe' and cover_url and use_crew %}--crew:url("{{ cover_url }}");{% endif %} }</style>
+<style>{% include "rank/base.css" %}{% include "rank/themes.css" %}</style>
 </head>
-{% macro mascot(item, size='') %}
-<span class="mascot {{ size }}" data-mascot="{{ item.key }}" data-source="{{ item.source }}" title="{{ item.label }}">
-  <span class="mascot-vector"{% if item.img %} hidden{% endif %}>{{ item.svg|replace('{id}', size)|safe }}</span>
-  {% if item.img %}<img src="{{ item.img }}" alt="{{ item.label }}" width="60" height="60">{% endif %}
+{% macro mascot(item) %}
+<span class="mascot" data-mascot="{{ item.key }}" data-source="{{ item.source }}" title="{{ item.label }}">
+  <span class="mascot-vector"{% if item.img %} hidden{% endif %}>{{ item.svg|replace('{id}',item.key)|safe }}</span>
+  {% if item.img %}<img src="{{ item.img }}" alt="{{ item.label }}">{% endif %}
 </span>
 {% endmacro %}
 {% macro identity(p) %}
-<div class="line1"><span class="nick" title="{{ p.name }}">{{ p.name }}</span>{% if p.title %}<span class="chip title" title="{{ p.title }}">{{ p.title }}</span>{% endif %}</div>
-<div class="line2"><span class="gid" title="{{ p.game_name }}#{{ p.tag }}">{{ p.game_name }}#{{ p.tag }}</span>{% if p.games_badge %}<span class="games-badge">{{ p.games_badge }}</span>{% endif %}</div>
+<div class="who">
+  <div class="line1"><b class="nick">{{ p.name }}</b>{% if p.title %}<span class="chip title">{{ p.title }}</span>{% endif %}</div>
+  <div class="line2"><span class="gid">{{ p.game_name or "未设置昵称" }}{% if p.tag %}#{{ p.tag }}{% endif %}</span>{% if p.games_badge %}<span class="games-badge">{{ p.games_badge }}</span>{% endif %}{% if p.stale %}<span class="cached">缓存</span>{% endif %}</div>
+</div>
 {% endmacro %}
 {% macro avatar(p) %}
-<div class="ava"><img class="avatar" src="{{ p.avatar_url }}" alt=""></div>
+<div class="ava">
+  <b>{{ (p.name or '?')[0] }}</b>
+  {% if p.avatar_url %}<img class="avatar" src="{{ p.avatar_url }}" data-optional-image alt="">{% endif %}
+</div>
 {% endmacro %}
 {% macro rank(p) %}
-<div class="rank"><span class="r1">{{ p.rank_main }}</span><span class="r2">{{ p.rank_sub }}</span></div>
+<div class="rank"><span class="r1">{{ p.rank_main }}</span><span class="r2">{% if p.estimated %}≈ {% endif %}{{ p.rank_sub }}</span></div>
 {% endmacro %}
 {% macro bar(p) %}
-<span class="bar" aria-hidden="true" style="--fill:{{ p.bar }}"><i></i></span>
+<div class="bar" aria-hidden="true"><i style="width:{{ p.bar }}"></i></div>
 {% endmacro %}
 <body>
 <main class="board">
   <header class="head{% if cover_url %} with-cover{% endif %}">
-    {% if cover_url %}<img class="cover-art" src="{{ cover_url }}" alt="" aria-hidden="true">{% endif %}
-    <div class="head-left">
-      <div class="folio"><b>{{ theme.code }}</b><span>{{ theme.label }}</span></div>
-      <h1>本群 <em>LOL</em> 战力榜</h1>
-      <div class="sub">{{ theme.subtitle }}</div>
-      <div class="meta">{{ group_name }} · 按综合战力排序 · 近 {{ max_games }} 局样本</div>
+    {% if cover_url %}<img class="cover-art" src="{{ cover_url }}" alt="">{% endif %}
+    <div class="heading">
+      <div class="folio"><b>{{ theme.code }}</b> {{ theme.label }}</div>
+      <h1>{% if theme.key == "horseracing" %}峽谷<span>馬經</span>{% else %}<em>LOL</em> 战力榜{% endif %}</h1>
+      <p class="subhead"><span>{{ group_name }}</span> / {{ total }} 人上榜</p>
+      <p class="scope">每人近 {{ max_games }} 局以内 · {{ generated_text }}</p>
     </div>
-    {% if theme.key == 'ai_moe' %}
-    <div class="mascot-deck"><b>本群算力评测</b><div>{% for g in groups[:3] %}{{ mascot(g.mascot, 'small') }}{% endfor %}{% if guest.img %}{{ mascot(guest, 'small') }}{% endif %}</div></div>
-    {% endif %}
-    <div class="head-right"><span class="reg">REGISTERED</span><strong class="num">{{ total }}<small> 人</small></strong><time>{{ generated_text }}</time></div>
   </header>
-  <div class="head-seam" aria-hidden="true"><span></span><i></i><span></span></div>
-
   {% if podium %}
   <section class="podium" aria-label="领奖台" data-count="{{ podium|length }}">
     {% for p in podium_order %}
     <article class="podium-card {{ p.place_key }}" data-player="{{ p.player_key }}" data-place="{{ '%02d'|format(p.rank_no) }}" data-tier="{{ p.tier_key }}">
-      <div class="place-strip">
-        <span class="medal"><b>{{ '%02d'|format(p.rank_no) }}</b></span>
-        <span class="place-caption">{{ theme.places[p.rank_no - 1] if 1 <= p.rank_no <= 3 else 'PODIUM' }}</span>
-        <span class="tier-badge"><span>{{ p.tier_key }} · {{ p.tier_name }}</span></span>
-      </div>
-      <div class="portrait">
-        {{ avatar(p) }}
-        {% if theme.key == 'ai_moe' and p.place_key == 'p1' %}<svg class="horns" viewBox="0 0 72 28" aria-hidden="true"><path fill="#10a37f" stroke="#181d31" stroke-width="2" d="M4 3q2 14 17 15l-2 8Q2 24 4 3Zm64 0q-2 14-17 15l2 8Q70 24 68 3Z"/><path fill="#f5c451" d="m4 3 7 11-6-2Zm64 0-7 11 6-2Z"/></svg>{% endif %}
-        <div class="who">{{ identity(p) }}</div>
-      </div>
-      <div class="score-row"><strong class="score-v">{{ p.score_text }}</strong><span>{{ theme.power_label }}</span></div>
+      <div class="place"><span class="number">{% if p.rank_no %}{{ '%02d'|format(p.rank_no) }}{% else %}—{% endif %}</span><span>{{ theme.places[loop.index0] if p.rank_no not in [1,2,3] else theme.places[p.rank_no-1] }}</span></div>
+      <div class="portrait">{{ avatar(p) }}</div>
+      <span class="tier-badge">{% if theme.key == 'ai_moe' %}{{ mascot((groups|selectattr('key','equalto',p.tier_key)|first).mascot) }}{% endif %}{{ p.tier_key }} · {{ p.tier_name }}</span>
+      {{ identity(p) }}
+      <div class="power"><strong class="score-v">{{ p.score_text }}</strong></div>
       {{ bar(p) }}
       <div class="mini">
-        <div><span>胜率</span><strong class="win {{ p.win_class }}">{{ p.winrate_text }}</strong></div>
-        <div><span>KDA</span><strong>{{ p.kda }}</strong></div>
-        <div><span>段位</span>{{ rank(p) }}</div>
-        <div><span>海斗分</span><strong>{{ p.hai }}</strong></div>
+        <div><small>胜率</small><strong class="{{ p.win_class }}">{{ p.winrate_text }}</strong></div>
+        <div><small>KDA</small><strong>{{ p.kda }}</strong></div>
+        <div><small>段位</small>{{ rank(p) }}</div>
+        <div><small>海斗分</small><strong>{{ p.hai }}</strong></div>
       </div>
     </article>
     {% endfor %}
   </section>
-  {% endif %}
-
+  {% elif not waiting %}<p class="empty">暂无已绑定的召唤师</p>{% endif %}
   {% if total > 3 and has_tier_rows %}
   <section class="standings" aria-label="梯队排名">
-    <div class="section-title"><div><span>02 / STANDINGS</span><h2>{{ theme.list_title }}</h2></div><b>04 — {{ '%02d'|format(total) }}</b></div>
-    {% for group in groups if group.note %}
-    <div class="tier-note" data-tier="{{ group.key }}">
-      {% if theme.key == 'ai_moe' %}{{ mascot(group.mascot, 'small') }}{% endif %}
-      <b>{{ group.key }} · {{ group.name }}</b><span>全员已登顶领奖台（{{ group.count }}人）</span>
-      {% if theme.key == 'ai_moe' %}<span class="sticker">{{ group.mascot.sticker }}</span>{% endif %}
+    <div class="section-title">
+      <h2>{{ theme.list_title }}</h2>
+      <span>04 — {{ '%02d'|format(total) }}</span>
+      <i></i>
+      <p>{{ with_games }} 人有对局明细{% if stale_count %} · {{ stale_count }} 人沿用缓存{% endif %}</p>
     </div>
-    {% endfor %}
-    <div class="table-heading"><span>梯队 / TIER</span><div class="thead grid-row"><span>#</span><span></span><span>群友 / 游戏 ID</span><span>战力分</span><span>胜率</span><span>KDA</span><span>段位</span><span>海斗分</span></div></div>
+    <div class="table-heading"><span>档位</span>
+      <div class="thead grid-row"><span>#</span><span></span><span>群友 / 游戏 ID</span><span>战力分</span><span>胜率</span><span>KDA</span><span>段位</span><span>海斗分</span></div>
+    </div>
     {% for group in groups if group.players %}
     <section class="tier-group" data-tier="{{ group.key }}">
-      <aside class="tier-anchor" data-wm="TIER {{ group.key }}">
+      <aside class="tier-anchor">
         {% if theme.key == 'ai_moe' %}{{ mascot(group.mascot) }}{% endif %}
-        <b class="letter"><span>{{ group.key }}</span></b>
-        <span class="tname">{{ group.name }}</span><span class="count">{{ group.count }}人</span>
-        {% if theme.key == 'horseracing' %}<span class="stamp-seal">{{ {'S':'大熱門','A':'次熱門','B':'平手盤','C':'冷門馬','D':'拉槽退賽'}[group.key] }}</span>{% endif %}
-        {% if theme.key == 'ai_moe' %}<span class="sticker">{{ group.mascot.sticker }}</span>{% endif %}
-        {% if group.key == 'D' and theme.warning %}<span class="warning">{{ theme.warning }}</span>{% endif %}
+        <b class="letter">{{ group.key }}</b>
+        <span class="tname">{{ group.name }}</span>
+        <span class="count">{{ group.players|length }} 人</span>
+        {% if theme.key == 'horseracing' %}<span class="seal">{{ {'S':'大熱門','A':'次熱門','B':'平手盤','C':'冷門馬','D':'退賽'}[group.key] }}</span>{% endif %}
       </aside>
       <div class="tier-rows">
         {% for p in group.players %}
         <div class="trow grid-row" data-player="{{ p.player_key }}">
-          <div class="rank-num"><span>{{ '%02d'|format(p.rank_no) }}</span></div>
+          <span class="rank-num">{{ '%02d'|format(p.rank_no) }}</span>
           {{ avatar(p) }}
-          <div class="who">{{ identity(p) }}</div>
+          {{ identity(p) }}
           <div class="score-cell"><strong class="score-v">{{ p.score_text }}</strong>{{ bar(p) }}</div>
           <div class="win {{ p.win_class }}">{{ p.winrate_text }}</div>
           <div class="kda">{{ p.kda }}</div>
           {{ rank(p) }}
-          <div class="hai {{ 'has' if p.hai != '--' else '' }}">{{ p.hai }}</div>
+          <div class="hai{% if p.hai == '--' %} missing{% endif %}">{{ p.hai }}</div>
         </div>
         {% endfor %}
       </div>
@@ -109,11 +99,16 @@
     {% endfor %}
   </section>
   {% endif %}
-
+  {% if waiting %}
+  <section class="standings" aria-label="战力待定">
+    <div class="section-title"><h2>战力待定</h2><span>{{ waiting|length }} 人</span><i></i><p>暂无有效对局或海斗分，暂不参与排名</p></div>
+    <div class="pending-grid">{% for p in waiting %}<div class="pending-player" data-player="{{ p.player_key }}">{{ avatar(p) }}{{ identity(p) }}</div>{% endfor %}</div>
+  </section>
+  {% endif %}
   <footer class="footer">
-    <div class="footer-top"><b>03 / SCORE FORMULA</b><span>{{ footer_command }}</span></div>
-    <div class="stack" aria-label="战力权重">{% for w in weights %}<i style="flex:{{ w.value }};background:var(--stack{{ loop.index }})"></i>{% endfor %}</div>
-    <div class="foot"><span>{{ footer_formula }}</span><span class="foot-code">{{ theme.code }} / LOL</span></div>
+    <div class="guide"><b>战力权重</b><span>{% if has_estimates %}≈ 海斗折合段位　{% endif %}<b>/lol档案 @某人</b>　查看个人档案</span></div>
+    <div class="stack">{% for w in weights %}<div style="flex:{{ w.value }};--paint:var(--stack{{ loop.index }})">{{ w.name }} <b>{{ w.value }}%</b></div>{% endfor %}</div>
+    <div class="foot"><span>{{ footer_formula }}</span><span>{{ theme.code }}</span></div>
   </footer>
 </main>
 {% include "image_fallback.html" %}

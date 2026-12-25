@@ -1,4 +1,4 @@
-﻿"""archive 模块（移植自 astrbot_plugin_lol_archive）的纯函数与缓存回退测试。
+"""archive 模块（移植自 astrbot_plugin_lol_archive）的纯函数与缓存回退测试。
 
 覆盖：percentile / assign_scores 单调性、assign_tiers 边界、apply_floors 保底、
 parse_adjust / parse_floors、build_player 统计、缓存回退 stale 逻辑。
@@ -272,22 +272,58 @@ def test_build_player_stats():
     raw = [
         make_match(
             "g1",
-            [{"puuid": "puuid-zhangsan", "champion_id": 1, "kills": 10, "deaths": 2, "assists": 5, "win": True}],
+            [
+                {
+                    "puuid": "puuid-zhangsan",
+                    "champion_id": 1,
+                    "kills": 10,
+                    "deaths": 2,
+                    "assists": 5,
+                    "win": True,
+                }
+            ],
             end_ms=now_ms - 3_600_000,
         ),
         make_match(
             "g2",
-            [{"puuid": "puuid-zhangsan", "champion_id": 1, "kills": 8, "deaths": 4, "assists": 6, "win": True}],
+            [
+                {
+                    "puuid": "puuid-zhangsan",
+                    "champion_id": 1,
+                    "kills": 8,
+                    "deaths": 4,
+                    "assists": 6,
+                    "win": True,
+                }
+            ],
             end_ms=now_ms - 2 * 3_600_000,
         ),
         make_match(
             "g3",
-            [{"puuid": "puuid-zhangsan", "champion_id": 1, "kills": 6, "deaths": 6, "assists": 8, "win": True}],
+            [
+                {
+                    "puuid": "puuid-zhangsan",
+                    "champion_id": 1,
+                    "kills": 6,
+                    "deaths": 6,
+                    "assists": 8,
+                    "win": True,
+                }
+            ],
             end_ms=now_ms - 3 * 3_600_000,
         ),
         make_match(
             "g4",
-            [{"puuid": "puuid-zhangsan", "champion_id": 2, "kills": 4, "deaths": 8, "assists": 2, "win": False}],
+            [
+                {
+                    "puuid": "puuid-zhangsan",
+                    "champion_id": 2,
+                    "kills": 4,
+                    "deaths": 8,
+                    "assists": 2,
+                    "win": False,
+                }
+            ],
             end_ms=now_ms - 4 * 3_600_000,
         ),
     ]
@@ -418,6 +454,25 @@ async def test_players_collect_and_cache_roundtrip(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_changed_bindings_never_return_another_members_cache(tmp_path):
+    host = FakeHost(
+        tmp_path,
+        [FakeBinding("10001", "puuid-zhangsan", "A")],
+        FakeMatches(_two_player_history(int(time.time() * 1000))),
+    )
+    service = ArchiveService(host)
+    assert (await service.players())[0]["qq"] == "10001"
+    host.players.bindings = [FakeBinding("10002", "puuid-zhangsan", "B")]
+    host.matches.history.clear()
+    for instance in (service, ArchiveService(host)):
+        result = await instance.players()
+        assert [p["qq"] for p in result] == ["10002"]
+        assert not result[0].get("games")
+    host.players.bindings.clear()
+    assert not await service.players()
+
+
+@pytest.mark.asyncio
 async def test_players_falls_back_to_stale_cache(tmp_path):
     now_ms = int(time.time() * 1000)
     bindings = [
@@ -445,6 +500,11 @@ async def test_players_falls_back_to_stale_cache(tmp_path):
     assert all(p["source"] == "live" for p in stale)
     assert service.status()["source"] == "stale"
     assert service.status()["stale"] == 2
+    matches.fail = False
+    service._loaded_at -= 301
+    recovered = await service.players()
+    assert service.status()["source"] == "live"
+    assert all(not p.get("stale") for p in recovered)
 
 
 @pytest.mark.asyncio
@@ -492,7 +552,15 @@ async def test_service_players_floor_keeps_me_in_tier_a(tmp_path):
         matches.history[puuid] = [
             make_match(
                 f"G-{i}-{g}",
-                [{"puuid": puuid, "kills": 3 + i, "deaths": 8 - i, "assists": 5, "win": win}],
+                [
+                    {
+                        "puuid": puuid,
+                        "kills": 3 + i,
+                        "deaths": 8 - i,
+                        "assists": 5,
+                        "win": win,
+                    }
+                ],
                 end_ms=now_ms - g * 60_000,
             )
             for g in range(20)

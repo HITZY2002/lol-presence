@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import base64
 import io
+import math
 import re
 import time
 import unicodedata
+from functools import lru_cache
 from pathlib import Path
 
 from . import rank_themes, stats
@@ -125,8 +127,8 @@ def clean_rank(player: dict) -> dict:
         label in main for label in ("未定级", "暂无", "未排位", "无段位")
     ):
         return {"main": "未定级", "sub": "--"}
-    if "LP" in main:
-        main = main.split("LP")[0].strip()
+    main = re.sub(r"(?:前|TOP)\s*[\d.]+\s*%.*$", "", main, flags=re.I)
+    main = re.sub(r"\s*\d+\s*(?:LP|胜点).*$", "", main, flags=re.I).strip()
     main = unicodedata.normalize("NFKC", main)
     division = re.fullmatch(
         r"(黑铁|青铜|白银|黄金|铂金|翡翠|钻石|大师|宗师|王者)\s*([1-4]|IV|III|II|I)",
@@ -139,7 +141,7 @@ def clean_rank(player: dict) -> dict:
 
 
 def _avatar(qq: str) -> str:
-    return f"https://q1.qlogo.cn/g?b=qq&nk={qq}&s=100"
+    return f"https://q1.qlogo.cn/g?b=qq&nk={qq}&s=100" if qq.isdigit() else ""
 
 
 def _hai(player: dict) -> str:
@@ -149,7 +151,7 @@ def _hai(player: dict) -> str:
         number = float(value)
     except (TypeError, ValueError):
         return "--"
-    return f"{number:.0f}"
+    return f"{number:.0f}" if math.isfinite(number) else "--"
 
 
 def _games_badge(player: dict, max_games: int) -> str:
@@ -230,9 +232,14 @@ def load_mascot(tier_key: str, mascot_dir: Path | None) -> dict:
     }
 
 
+@lru_cache(maxsize=16)
 def load_cover(theme_key: str) -> str | None:
     """Return an embedded cover from the built-in seven-theme set."""
-    if theme_key in rank_themes.THEMES and theme_key != "ai_moe":
+    if (
+        theme_key in rank_themes.THEMES
+        or theme_key in {"beacon", "laurel"}
+        or (theme_key.startswith("crest-") and theme_key[6:] in rank_themes.THEMES)
+    ):
         try:
             with (RANK_COVERS / f"{theme_key}.webp").open("rb") as handle:
                 cover = handle.read(1024 * 1024 + 1)
@@ -261,8 +268,9 @@ def build_rank_context(
     """装配 1080px 战力榜长图上下文（Top3 领奖台 + 4 名之后梯队列表）。"""
     theme = rank_themes.get_theme(theme_name)
     cover_url = load_cover(theme["key"])
-    ordered = sorted(players, key=lambda p: p.get("rank_no", 999))
-    total = len(ordered)
+    ordered=sorted((p for p in players if stats.can_rank(p)),key=lambda p:p.get("rank_no") or 999999)
+    unranked=[p for p in players if not stats.can_rank(p)]
+    total=len(ordered)
     tier_color = {tier["key"]: tier["color"] for tier in stats.TIERS}
     tier_name = {tier["key"]: tier["name"] for tier in stats.TIERS}
 
@@ -271,22 +279,40 @@ def build_rank_context(
         titles = [str(t) for t in (player.get("titles") or []) if str(t).strip()]
         tier = player.get("tier") or {}
         key = str(tier.get("key") or "D")
+        if key not in tier_name:
+            key = "D"
+        nickname = str(player.get("qq_name") or "").strip()
+        if not nickname or nickname == str(player.get("qq")):
+            nickname = player.get("game_name") or "召唤师"
+        has_games = bool(player.get("games")) and player.get("source") not in (
+            "none",
+            "index",
+        )
+        wr = player.get("winrate") if has_games else None
+        kda = player.get("kda") if has_games else None
         return {
             "qq": player.get("qq"),
             "player_key": index,
-            "name": player.get("qq_name") or player.get("qq") or "",
+            "name": nickname,
+            "stale": bool(player.get("stale")),
+            "has_games": has_games,
+            "estimated": bool(player.get("rank_fallback")),
             "game_name": player.get("game_name") or "",
             "tag": player.get("tag") or "",
             "avatar_url": _avatar(str(player.get("qq") or "")),
             "title": titles[0] if titles else "",
             "titles": titles,
             "score": player.get("score", 0),
-            "score_text": f"{float(player.get('score') or 0):.1f}",
-            "bar": _clamp_bar(player.get("score")),
+            "score_text": "待定"
+            if not player.get("rank_eligible", True)
+            else f"{float(player.get('score') or 0):.1f}",
+            "bar": ""
+            if not player.get("rank_eligible", True)
+            else _clamp_bar(player.get("score")),
             "winrate": player.get("winrate") or 0,
-            "winrate_text": f"{float(player.get('winrate') or 0):.1f}%",
-            "win_class": _win_class(player),
-            "kda": f"{float(player.get('kda') or 0):.2f}",
+            "winrate_text": f"{float(wr):.1f}%" if wr is not None else "—",
+            "win_class": _win_class(player) if wr is not None else "win-mid",
+            "kda": f"{float(kda):.2f}" if kda is not None else "—",
             "rank_main": rank["main"],
             "rank_sub": rank["sub"],
             "hai": _hai(player),
@@ -295,7 +321,8 @@ def build_rank_context(
             "tier_key": key,
             "tier_name": tier.get("name") or tier_name.get(key, ""),
             "tier_color": tier.get("color") or tier_color.get(key, "#888"),
-            "rank_no": int(player.get("rank_no") or 0),
+            "rank_no": index,
+            "rank_eligible": bool(player.get("rank_eligible", True)),
             "rank_total": int(player.get("rank_total") or total),
         }
 
@@ -338,18 +365,31 @@ def build_rank_context(
             }
         )
 
+    # Read the actual scoring snapshot, including custom modes and old caches.
+    active = next((p.get("dims") for p in ordered if p.get("dims")), [])
+    scored = {d["key"]: d["w"] for d in active if d.get("key") and "w" in d}
+    if scored.keys() != stats.DEFAULT_WEIGHTS.keys():
+        scored = stats.DEFAULT_WEIGHTS
     weights = [
-        {"name": "海斗分", "value": 32, "color": "#3B66F5"},
-        {"name": "胜率", "value": 26, "color": "#4E86F7"},
-        {"name": "KDA", "value": 22, "color": "#10A37F"},
-        {"name": "参团", "value": 20, "color": "#FF3366"},
+        {"name": stats.DIM_LABELS[k], "value": round(scored[k] * 100), "color": color}
+        for k, color in zip(
+            stats.DEFAULT_WEIGHTS,
+            ("#3B66F5", "#4E86F7", "#10A37F", "#FF3366"),
+            strict=True,
+        )
     ]
     return {
         "width": CANVAS_WIDTH,
         "theme": theme,
         "cover_url": cover_url,
+        "laurel": load_cover("crest-" + theme["key"]) or load_cover("laurel"),
+        "use_crew": portrait_dir == DEFAULT_MASCOTS,
+        "with_games": sum(p["has_games"] for p in rows),
+        "stale_count": sum(p["stale"] for p in rows),
+        "has_estimates": any(p["estimated"] for p in rows),
         "group_name": group_name or "本群",
         "total": total,
+        "waiting":[{**row(p,i),"title":"","titles":[]} for i,p in enumerate(unranked,total+1)],
         "max_games": max_games,
         "generated_text": time.strftime("%Y-%m-%d %H:%M"),
         "podium": podium,
@@ -359,9 +399,7 @@ def build_rank_context(
         "has_tier_rows": any(group["players"] for group in groups),
         "weights": weights,
         "weights_total": sum(item["value"] for item in weights),
-        "footer_formula": (
-            "权重：海斗分 32% · 胜率 26% · KDA 22% · 参团 20%（缺数据按中位 50 计）"
-        ),
+        "footer_formula": "海斗缺分按 0 排序，其他缺项按 50 计。参团参考场均助攻。",
         "footer_command": "/lol档案 @某人 看单人详情",
         "tier_legend": [
             {"key": tier["key"], "name": tier["name"], "color": tier["color"]}

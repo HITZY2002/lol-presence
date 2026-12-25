@@ -1,0 +1,38 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>峡谷守望 · 观察号状态</title><style>
+*{box-sizing:border-box;margin:0;min-width:0}
+body{width:960px;background:#071d29;color:#eef8f5;font:500 23px/1.45 'HarmonyOS Sans SC','Noto Sans SC','Microsoft YaHei',sans-serif;--muted:#aac4cd;--accent:#83ebcb;--gold:#f6ca83;--num:Bahnschrift,Arial,'Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+body.watch{--accent:#ffd183}body.manual{--accent:#ffab91}
+header{height:326px;padding:46px 48px;background:#0d3241 url("{{ art }}") center/cover}
+.eyebrow{font:600 21px/1.2 var(--num);letter-spacing:4px;color:var(--gold)}
+h1{font:900 62px/1.25 'Noto Serif SC','SimSun',serif;margin:27px 0 19px;letter-spacing:2px}
+header p{font:500 23px var(--num);color:#c4e1e3;letter-spacing:1px}
+section{margin:0 36px 28px}
+.summary{margin-top:-36px;border:1px solid #376174;border-top:4px solid var(--accent);background:#102f40;border-radius:16px;padding:28px 32px}
+.row,.grid,footer,.event{display:flex;align-items:center;justify-content:space-between;gap:20px}
+h2{font-size:35px;line-height:1.3;color:var(--accent)}
+h2::before{display:inline-block;content:"";width:17px;height:17px;border-radius:50%;background:currentColor;box-shadow:0 0 0 7px #fff1;margin:0 19px 5px 6px}
+small{color:var(--muted);font-size:21px}
+.summary p{margin:16px 0 4px;line-height:1.55;font-size:26px;overflow-wrap:anywhere}
+.track{margin-top:24px;height:10px;border-radius:10px;overflow:hidden;background:#325566}.track div{height:100%;background:var(--accent)}
+.grid{margin-top:28px;gap:0;align-items:stretch}
+.unit{flex:1;border-left:1px solid #345463;padding-left:23px}
+.unit:first-child{border:0;padding-left:0}.unit:last-child{flex:1.12}
+.unit b{display:block;font:700 29px/1.25 var(--num);margin-top:7px}
+section h3{font-size:27px;margin:33px 0 12px;letter-spacing:1px}
+.detail{border-top:1px solid #294451;padding:17px 6px}.detail b{font:600 25px/1.4 var(--num)}
+.detail span,.event time{color:var(--muted)}
+.event{padding:15px 4px;border-top:1px solid #294451;justify-content:start;align-items:baseline;font-size:22px}
+.event time{font:500 21px var(--num);flex:none;width:142px;white-space:nowrap}
+footer{background:#102e3d;font:500 21px/1.5 var(--num);color:var(--muted);padding:22px 39px}
+footer b{color:var(--gold)}
+</style></head><body class="{{ tone }}">
+<header><div class="eyebrow">LOL　/　峡谷守望</div><h1>观察号状态</h1><p>{{ timestamp }}　·　{{ launcher }}</p></header>
+<section class="summary"><div class="row"><h2>{{ headline }}</h2><small>{{ auto }}</small></div>
+<p>{{ reason }}</p>
+{% if progress is not none %}<div class="track"><div style="width:{{ progress }}%"></div></div>{% endif %}
+<div class="grid">{% for label,value in checks %}<div class="unit"><small>{{ label }}</small><b>{{ value }}</b></div>{% endfor %}</div></section>
+<section><h3>客户端与维护</h3>
+{% for label,value in details %}<div class="detail row"><span>{{ label }}</span><b>{{ value }}</b></div>{% endfor %}
+{% if actions %}<h3>最近记录</h3>{% for line in actions %}<div class="event">{% if line[2:3]=='-' and line[8:9]==':' %}<time>{{ line[:11] }}</time><span>{{ line[11:]|trim }}</span>{% elif line[2:3]==':' %}<time>{{ line[:5] }}</time><span>{{ line[5:]|trim }}</span>{% else %}<span>{{ line }}</span>{% endif %}</div>{% endfor %}{% endif %}</section>
+<footer><span>只读检查　·　不会触发重启或更新</span><b>/lol状态 文字</b></footer></body></html>

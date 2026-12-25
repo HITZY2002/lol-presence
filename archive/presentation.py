@@ -177,6 +177,9 @@ def card_context(
     mascot_dir: str | Path | None = None,
 ) -> dict:
     """``templates/lol_card.html`` 的模板上下文。"""
+    eligible=stats.can_rank(player)
+    if not eligible:
+        player={**player,"rank_no":None,"score":None,"dims":[],"titles":[]}
     pool = []
     for item in player.get("champion_pool") or []:
         cid = int(item.get("champion_id") or 0)
@@ -208,13 +211,31 @@ def card_context(
         {**match, "name": champion_name(match.get("champion_id") or 0, champions)}
         for match in (player.get("recent") or [])[:10]
     ]
+    # The service orders matches from newest to oldest. This streak is
+    # intentionally limited to the visible sample, not the lifetime record.
+    streak = 0
+    for match in recent:
+        if match.get("win") != recent[0].get("win"):
+            break
+        streak += 1
+    recent_wins = sum(bool(m.get("win")) for m in recent)
+    peak = max(range(len(hours)), key=lambda i: hours[i]["count"], default=None)
     qq = str(player.get("qq") or "")
     qq_name = str(player.get("qq_name") or "").strip()
     source = player.get("source")
     return {
         "width": max(640, width),
+        "eligible":eligible,
         "theme": theme,
         "cover_url": rank_view.load_cover(theme["key"]),
+        "use_crew": mascot
+        and (not mascot_dir or Path(mascot_dir) == rank_view.DEFAULT_MASCOTS),
+        "laurel": (
+            rank_view.load_cover("crest-" + theme["key"])
+            or rank_view.load_cover("laurel")
+        )
+        if player.get("rank_no") in (1, 2, 3)
+        else None,
         "mascot": mascot,
         "radar": radar(player, peers),
         "group_name": group_name or "本群",
@@ -232,6 +253,12 @@ def card_context(
         }.get(source, "战绩样本"),
         "pool": pool,
         "recent": recent,
+        "recent_wins": recent_wins,
+        "recent_losses": len(recent) - recent_wins,
+        "streak": streak,
+        "peak_hour": f"{peak:02d}:00"
+        if peak is not None and hours[peak]["count"]
+        else "",
         "hours": hours,
         "presence_text": presence_text.strip(" ·"),
         "first_play": render.fmt_ts(player.get("first_ts")),
@@ -249,7 +276,7 @@ def rank_context(
     max_games: int = 100,
 ) -> dict:
     """``templates/lol_rank.html`` 的模板上下文。"""
-    players = sorted(players, key=lambda p: p.get("rank_no", 999))
+    players = sorted(players, key=lambda p: p.get("rank_no") or 999999)
     bands = []
     for tier in stats.TIERS:
         count = sum(

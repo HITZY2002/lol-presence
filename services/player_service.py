@@ -30,6 +30,10 @@ class PlayerService:
         self._providers.append((priority, provider))
         self._providers.sort(key=lambda x: x[0], reverse=True)
 
+    def unregister_provider(self,provider:BaseProvider)->None:
+        """Remove exactly the provider that lost its connection."""
+        self._providers=[item for item in self._providers if item[1] is not provider]
+
     # ---------- 绑定 ----------
 
     async def bind(self, qq_id: str, query: str) -> Binding:

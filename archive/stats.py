@@ -114,7 +114,9 @@ def normalize_binding(binding) -> dict | None:
         "qq": qq,
         "puuid": puuid,
         "game_name": str(_get(binding, "game_name", "") or "").strip(),
-        "tag": str(_get(binding, "tag", None) or _get(binding, "tag_line", "") or "").strip(),
+        "tag": str(
+            _get(binding, "tag", None) or _get(binding, "tag_line", "") or ""
+        ).strip(),
         "created_at": float(_get(binding, "created_at", 0) or 0),
         "updated_at": float(_get(binding, "updated_at", 0) or 0),
         "enabled": True,
@@ -296,7 +298,9 @@ def build_player(
     kills = sum(m["me"]["kills"] for m in own)
     deaths = sum(m["me"]["deaths"] for m in own)
     assists = sum(m["me"]["assists"] for m in own)
-    kda = round((kills + assists) / deaths, 2) if deaths else float(kills + assists or 0)
+    kda = (
+        round((kills + assists) / deaths, 2) if deaths else float(kills + assists or 0)
+    )
     winrate = round(wins / games * 100, 1) if games else 0.0
     champions = _champion_counter(matches, puuid).most_common(4)
 
@@ -314,13 +318,17 @@ def build_player(
             "champion_id": cid,
             "games": item["games"],
             "wins": item["wins"],
-            "winrate": round(item["wins"] / item["games"] * 100, 1) if item["games"] else 0.0,
+            "winrate": round(item["wins"] / item["games"] * 100, 1)
+            if item["games"]
+            else 0.0,
         }
         for cid, item in sorted(
             champion_stats.items(), key=lambda kv: kv[1]["games"], reverse=True
         )[:6]
     ]
-    queues = Counter(QUEUE_NAMES.get(m["queue_id"], f"模式{m['queue_id']}") for m in own)
+    queues = Counter(
+        QUEUE_NAMES.get(m["queue_id"], f"模式{m['queue_id']}") for m in own
+    )
 
     stamps = [m["end_ms"] for m in own if m["end_ms"]]
     if not stamps and fallback_index:
@@ -444,6 +452,8 @@ def _dim_values(players: list[dict]) -> dict[str, dict[str, float]]:
         values["hex"][qq] = _hex_value(player)
 
         games = player.get("games") or 0
+        if player.get("source") in ("index","none"):
+            continue
         if games >= 10:
             values["winrate"][qq] = float(player.get("winrate") or 0)
         if games >= 5:
@@ -592,11 +602,18 @@ def parse_floors(text: str) -> dict[str, str]:
     return out
 
 
+def can_rank(player: dict) -> bool:
+    """Exclude records with only an index or a missing match sample and no score."""
+    if "games" not in player and not player.get("source"):
+        return player.get("rank_eligible",True)
+    return ((player.get("games") or 0)>0 and player.get("source") not in {"index","none"}) or _hex_value(player)>0
+
+
 def assign_tiers(players: list[dict]) -> None:
-    """按分数降序把每个人落进 TIERS 的百分比区间，并写回名次。"""
-    ranked = sorted(players, key=lambda p: p.get("score", 0), reverse=True)
-    total = len(ranked)
-    for index, player in enumerate(ranked):
+    """Rank eligible records and explicitly clear previous results for missing samples."""
+    eligible=sorted((p for p in players if can_rank(p)),key=lambda p:p.get("score") or 0,reverse=True)
+    total=len(eligible)
+    for index, player in enumerate(eligible):
         rank_pct = index / total if total > 1 else 0.0
         for tier in TIERS:
             low, high = tier["range"]
@@ -608,6 +625,10 @@ def assign_tiers(players: list[dict]) -> None:
         player["rank_no"] = index + 1
         player["rank_total"] = total
         player["tier_index"] = TIERS.index(player["tier"])
+        player["rank_eligible"]=True
+    for player in players:
+        if not can_rank(player):
+            player.update(rank_eligible=False,rank_no=None,rank_total=total,tier={"key":"?","name":"待定"},tier_index=-1,score=None,dims=[],score_parts=[],titles=[])
 
 
 # ---------------- 称号 ----------------
@@ -656,7 +677,9 @@ _METRICS = {
 }
 
 
-def _top_qqs(players: list[dict], metric: str, k: int = 2, bottom: bool = False) -> set[str]:
+def _top_qqs(
+    players: list[dict], metric: str, k: int = 2, bottom: bool = False
+) -> set[str]:
     key = _METRICS[metric]
     ordered = sorted(players, key=key, reverse=not bottom)
     picked = [p for p in ordered[:k] if key(p) > 0]

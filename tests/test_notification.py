@@ -55,6 +55,25 @@ def _presence(puuid, state, **kw):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("rejected", [False, RuntimeError("rejected")])
+async def test_failed_delivery_never_consumes_online_cooldown(db, context, rejected):
+    from unittest.mock import AsyncMock
+
+    notifier = await _setup_group(db, context)
+    await db.upsert_binding(
+        Binding(qq_id="u1", puuid="P1", game_name="A", tag_line="1234")
+    )
+    context.send_message = AsyncMock(side_effect=[rejected, True])
+    online = _presence("P1", PresenceState.ONLINE)
+    await notifier._handle_online(online)
+    assert not await db.get_last_online_notify("P1", "12345")
+    assert notifier.sent_count == 0
+    await notifier._handle_online(online)
+    assert notifier.sent_count == 1
+    assert await db.get_last_online_notify("P1", "12345")
+
+
+@pytest.mark.asyncio
 async def test_online_then_cooldown_suppresses(db, context, tmp_path):
     """上线通知一次；冷却期内再次上线不重复。"""
     notifier = await _setup_group(db, context, cooldown=30)
