@@ -45,7 +45,7 @@ def test_friend_online():
 
 
 def test_friend_chat_jid_falls_back_to_puuid():
-    puuid = "87f222fe-b9ac-5b9b-9a50-020c4fa27550"
+    puuid = "00000000-0000-4000-8000-000000000001"
     p = _presence_from_friend(_friend(puuid="", id=f"{puuid}@pvp.net"))
     assert p.puuid == puuid
 
@@ -134,8 +134,8 @@ def test_fmt_online_list_keeps_unobservable_binding_visible():
     binding = Binding(
         qq_id="1",
         puuid="P1",
-        game_name="西电杰克爱",
-        tag_line="58557",
+        game_name="测试玩家",
+        tag_line="00001",
     )
 
     presence = {
@@ -149,7 +149,7 @@ def test_fmt_online_list_keeps_unobservable_binding_visible():
 
     assert "观察号未加好友 1 人" in text
     assert "添加后自动接管监控" in text
-    assert "西电杰克爱#58557" in text
+    assert "测试玩家#00001" in text
     assert "离线" not in text
 
 
@@ -166,11 +166,11 @@ async def test_resolve_riot_id_uses_input_when_alias_only_returns_puuid():
     provider = LcuPresenceProvider.__new__(LcuPresenceProvider)
     provider.client = FakeClient()
 
-    presence = await provider.resolve_player(" 西电杰克爱 # 58557 ")
+    presence = await provider.resolve_player(" 测试玩家 # 00001 ")
 
     assert presence.puuid == "P1"
-    assert presence.game_name == "西电杰克爱"
-    assert presence.tag_line == "58557"
+    assert presence.game_name == "测试玩家"
+    assert presence.tag_line == "00001"
     assert presence.state == PresenceState.UNKNOWN
 
 
@@ -228,7 +228,7 @@ async def test_observation_status_includes_watch_account():
 
 @pytest.mark.asyncio
 async def test_ws_friend_delete_becomes_unknown_without_fake_offline():
-    puuid = "87f222fe-b9ac-5b9b-9a50-020c4fa27550"
+    puuid = "00000000-0000-4000-8000-000000000001"
     provider = LcuPresenceProvider(LcuCredentials("127.0.0.1", 1, "x"))
     provider.set_monitored({puuid})
     emitted = []
@@ -259,7 +259,7 @@ async def test_ws_friend_delete_becomes_unknown_without_fake_offline():
 
 @pytest.mark.asyncio
 async def test_ws_private_friend_create_accepts_chat_jid():
-    puuid = "87f222fe-b9ac-5b9b-9a50-020c4fa27550"
+    puuid = "00000000-0000-4000-8000-000000000001"
     provider = LcuPresenceProvider(LcuCredentials("127.0.0.1", 1, "x"))
     provider.set_monitored({puuid})
     emitted = []

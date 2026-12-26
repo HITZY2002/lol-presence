@@ -1,283 +1,135 @@
-# astrbot_plugin_lol_presence
+# LOL Presence · 群友上线与战力榜
 
-英雄联盟国服 QQ 群上线提醒插件（AstrBot）。群友上号 / 开局 / 结算时自动向群内播报，并提供一整套 `/lol` 查询指令。
+[![Tests](https://github.com/HITZY2002/lol-presence/actions/workflows/tests.yml/badge.svg)](https://github.com/HITZY2002/lol-presence/actions/workflows/tests.yml)
+[AstrBot 插件](metadata.yaml) · [群聊效果](#群聊效果) · [快速开始](#快速开始) · [指令](#指令) · [进阶配置](docs/configuration.md) · [MIT](LICENSE)
 
-> **国服不存在"纯云端查他人实时在线状态"的可用接口**。
-> 实时 Presence 层需要一台长期登录的 LOL 客户端（观察号）；
-> 战绩/段位层走 SGP（token 同样来自客户端）+ LCU 兜底。
+在 QQ 群里绑定国服英雄联盟账号，查看谁在线、谁在打、谁能开黑。开启播报后，机器人会在群友上线、开局和结算时提醒。可选功能包括近 100 场统计、海斗查分、七套战力榜与个人档案、观察号自动维护。
 
-## 功能
+## 群聊效果
 
-- 🟢 **上线播报**：群友打开 LOL 客户端时自动播报（`🟢 张三 上号了 / 艾欧尼亚 · 张三#1234`）
-- 🎮 **开局播报**：进入游戏时播报英雄与模式（英雄信息缺失时不猜测）
-- 🏁 **结算播报**：游戏结束后按 10/20/40/60s 指数退避等待战绩，出数据才显示 KDA
-- 📋 **查询指令**：在线列表 / 谁在玩 / 车队（可开黑名单）/ 战绩 / 段位 / 今日战绩
-- 🔒 **隐私**：仅监控已绑定的群友；不携带任何个人绑定数据或登录凭据。启用监控前应征得成员同意。
-- 📊 **近100场统计**：战绩查询同时显示平均 K/D/A、KDA 与胜率；实际不足100场时按可取得的场次统计。
-- 🖼️ **海斗战绩卡**：按需操作 Hexdata 官网查询、点击生成战绩卡，以原始尺寸图片回复当前会话；不直接调用查分接口。
-- 🧩 **Provider 架构**：数据源可替换（wegame / lcu / sgp / mock），业务层零耦合
-- 🏆 **战力档案/榜单（可选）**：`/lol榜` 群体分档排名 + `/lol档案` 单人战力卡（雷达图、英雄池、海斗分、上等马/中等马分档）
-- 🛠️ **客户端保活/自动更新（可选）**：观察号掉线自动拉起、卡死自动重启、游戏更新后自动退出→更新→重启
+### 绑定账号
+
+发送 `/lol 绑定 游戏名#标签`。解析到账号后，即使还没和观察号互加好友，也可以先保存绑定。成为好友后自动对齐，无需再次绑定。
+
+[![绑定文字回复对照：已是好友时监控生效；未加好友时保存绑定并提示添加观察号。双方名称和标签均打码。](docs/images/binding.jpg)](docs/images/binding.jpg)
+
+> **公开示例已脱敏。** 群名、群昵称、头像首字及战绩均为虚构；召唤师和观察号的名称、编号统一显示为 `••••#•••••`。实际使用时请填写完整游戏 ID。打码仅用于本页展示，群内正常回复可能显示真实游戏 ID。
+
+### 战力榜与个人档案
+
+左侧用 `/lol榜` 看全群排名，右侧用 `/lol档案 @群友` 看同一位榜首的战力构成、能力雷达、近期对局、常用英雄和开黑搭子。点击图片可查看完整长图。
+
+<table>
+<tr><th width="53%">/lol榜 · VCT 赛事转播</th><th width="47%">/lol档案 · 艾欧尼亚</th></tr>
+<tr>
+<td valign="top"><a href="docs/images/rank-vct.jpg"><img src="docs/images/rank-vct.jpg" alt="VCT 主题：16 位虚构群友的领奖台、分档、胜率、KDA 和海斗分；游戏 ID 已打码"></a></td>
+<td valign="top"><a href="docs/images/profile-ionia.jpg"><img src="docs/images/profile-ionia.jpg" alt="艾欧尼亚个人档案：榜首战力拆解、近期对局、英雄池和活跃时段；游戏 ID 已打码"></a></td>
+</tr>
+</table>
+
+<details>
+<summary><b>展开另外六套榜单主题</b> · 艾欧尼亚、德玛西亚、黑暗之魂、AI 娘、双城、港式马经</summary>
+
+<table>
+<tr><th width="33%">艾欧尼亚 · 灵花墨影</th><th width="33%">德玛西亚 · 禁魔白石</th><th width="33%">黑暗之魂 · 传火余烬</th></tr>
+<tr>
+<td valign="top"><a href="docs/images/rank-ionia.jpg"><img src="docs/images/rank-ionia.jpg" alt="艾欧尼亚 · 灵花墨影主题战力榜，召唤师名称和编号已打码"></a></td>
+<td valign="top"><a href="docs/images/rank-demacia.jpg"><img src="docs/images/rank-demacia.jpg" alt="德玛西亚 · 禁魔白石主题战力榜，召唤师名称和编号已打码"></a></td>
+<td valign="top"><a href="docs/images/rank-darksouls.jpg"><img src="docs/images/rank-darksouls.jpg" alt="黑暗之魂 · 传火余烬主题战力榜，召唤师名称和编号已打码"></a></td>
+</tr>
+<tr><th width="33%">AI 娘 · 机能战力板</th><th width="33%">皮城与祖安 · 海克斯双城</th><th width="33%">港式马经 · 战力日报</th></tr>
+<tr>
+<td valign="top"><a href="docs/images/rank-ai_moe.jpg"><img src="docs/images/rank-ai_moe.jpg" alt="AI 娘 · 机能战力板主题战力榜，召唤师名称和编号已打码"></a></td>
+<td valign="top"><a href="docs/images/rank-arcane.jpg"><img src="docs/images/rank-arcane.jpg" alt="皮城与祖安 · 海克斯双城主题战力榜，召唤师名称和编号已打码"></a></td>
+<td valign="top"><a href="docs/images/rank-horseracing.jpg"><img src="docs/images/rank-horseracing.jpg" alt="港式马经 · 战力日报主题战力榜，召唤师名称和编号已打码"></a></td>
+</tr>
+</table>
+
+</details>
+
+榜单和档案每次出图默认从七套主题中随机选取，可能连续抽到同一套。无需在指令中指定主题。两者都按本群成员筛选；没有有效样本和海斗分的玩家单列待定。
+
+<details>
+<summary><b>查看观察号状态卡与上线、结算播报示例</b></summary>
+
+`/lol状态` 只读检查客户端登录、聊天连接、战绩数据源、更新和最近维护记录。未配置出图服务时会回复文字，亦可直接使用 `/lol状态 文字`。
+
+<p align="center"><a href="docs/images/observer.jpg"><img src="docs/images/observer.jpg" width="480" alt="观察号健康状态卡示例：登录、聊天、战绩源、客户端版本与最近维护记录"></a></p>
+
+**上线通知与结算通知示意**（实际为两条独立的群消息）：
+
+```text
+🟢 •••• 上号了
+
+艾欧尼亚 · ••••#•••••
+```
+
+```text
+🏁 ••••#••••• 打完了
+
+阿狸
+16/3/21
+🏆 胜利
+24:36
+```
+
+未及时取得战绩时只提示已结束，不猜测英雄、胜负或 KDA。离线不单独发通知。
+
+</details>
+
+## 快速开始
+
+1. 在 AstrBot 插件管理中通过 `https://github.com/HITZY2002/lol-presence` 安装。手动部署请使用目录 `data/plugins/astrbot_plugin_lol_presence/`，在 AstrBot 的 Python 环境执行 `python -m pip install -r requirements.txt`，然后重载。
+2. 推荐在同一台 Windows 电脑登录一个国服 LOL **观察号**。保持游戏客户端后端与聊天连接在线，`presence_provider.mode` 保持 `auto`。发送 `/lol状态` 确认连接。
+3. 经成员同意，在目标群用 `/lol 绑定 游戏名#标签` 绑定并和观察号互加游戏好友。用 `/lol 我的` 和 `/lol 在线` 核对。未加好友、状态未知和离线是三种不同情况。
+4. 在目标群执行 `/lol 播报 on` 或 `/lol 播报 off` 确认开关。新登记的群默认开启。仅在希望接收播报的群启用，并在 AstrBot 配置会话白名单。
+5. 想生成上面的榜单和档案？打开 `archive.enabled`，接入兼容的 HTML 截图服务后重载。**渲染服务需另行部署**，详见 [档案与榜单](docs/configuration.md#战力档案与榜单)。
 
 ## 指令
 
-```
-/lol                  查询自己的状态
-/lol 我的              查询自己的状态
-/lol 在线              本群群友在线状态
-/lol 谁在玩            正在游戏中的群友
-/lol 车队              在线可开黑的群友（排除游戏中/离线）
-/lol 状态 @某人        查询某人状态
-/lol 战绩 @某人        最近战绩（默认 5 局）及近100场统计
-/lol 最近 10           最近 N 局
-/lol 段位 @某人        排位段位
-/lol 今日              今日战绩汇总
-/lol 查分              自己的 Hexdata 海斗战绩卡（别名：海斗分 / 战绩卡）
-/lol 查分 @某人        查询群友绑定的游戏 ID
-/lol 查分 游戏名#标签  直接查询（游戏名可含空格，无需绑定/客户端）
-/lol榜               全群 LOL 战力分档排名（archive.enabled）
-/lol档案 [@某人/绑定名]  单人战力档案卡（archive.enabled）
-/lol状态             客户端 / 更新 / 数据源健康检查
-/lol 查分 登录         打开本机专用登录窗口（仅机器人管理员）
-/lol 绑定 游戏名#TAG   绑定 LOL 账号（PUUID 主键，改名不受影响）
-/lol 绑定 @群友 游戏名#TAG  管理员为群友代绑定
-/lol 自动绑定          QQ 自动解析绑定（需 WeGame Cookie，实验性）
-/lol 解绑              解除绑定
-/lol 播报 on/off       群播报总开关（管理员/群管）
-/lol 上线播报 on/off   （管理员/群管）
-/lol 开局播报 on/off   （管理员/群管）
-/lol 结算播报 on/off   （管理员/群管）
-/lol 帮助
-```
+`@群友` 表示在 QQ 里实际选择成员，方括号内为可选参数。若修改了 AstrBot 唤醒前缀，请相应替换示例中的 `/`。
 
-## 安装
-
-1. 在 AstrBot 插件管理中通过仓库地址安装：`https://github.com/HITZY2002/lol-presence`，或将本目录放入 `AstrBot/data/plugins/astrbot_plugin_lol_presence/`
-2. 重启 AstrBot（或在 WebUI 插件页重载）
-3. Python 依赖见 `requirements.txt`；AstrBot 通常已安装这些依赖
-
-## Presence 数据源配置（重要）
-
-WebUI → 插件 → LOL 上线提醒 → 配置：
-
-| 模式 | 说明 | 要求 |
-| --- | --- | --- |
-| `auto`（默认） | 云端 wegame → 本地 LCU 依次探测 | 见下 |
-| `lcu` | 强制 LCU 观察号 | 与客户端同机（Windows）或远程配置端口+密码 |
-| `mock` | 测试模拟源（不发真实数据） | 无 |
-
-**观察号部署形态**（当前唯一能实现"上线播报"的方式）：
-
-1. 准备一个小号（观察号）在一台 Windows 机器上登录 LOL 国服客户端
-2. 需要实时监控的群友把观察号加为游戏好友。未加好友也可以先绑定，查询会说明未加好友；添加后自动对齐身份。
-3. AstrBot 与该客户端同机部署（自动探测 LCU），或在插件配置中手动填
-   `host`（如 `192.168.1.10:58528`）与 `password`（`remoting-auth-token`）
-4. 客户端保持登录即可，无需进入对局；插件通过好友 Presence 实时感知状态
-
-> **部分国服客户端版本注意**：可能出现 lockfile 为空的情况。
-> 插件自动发现链为：进程参数 → 注册表安装目录（`HKCU\SOFTWARE\Tencent\LoL`）
-> → Riot Client lockfile（新 5 字段格式）→ **UX 日志解析**（无需提权）。
-> 远程部署时 `password` 从观察机的 UX 日志里取
-> （`<安装目录>\LeagueClient\*_LeagueClientUx.log` 中 `--remoting-auth-token=`）。
-
-### 观察号后台运行 / 资源压到最低（实测数据）
-
-| 状态 | 内存 | 进程数 | 好友监控 |
-| --- | --- | --- | --- |
-| 客户端界面正常 | 912 MB | 17 | ✓ |
-| 关闭界面仅留后端 | **286 MB** | **2** | ✓ 完全正常 |
-
-- 插件内置 **资源守护**（配置 `resource_saver.enabled=true`）：连接客户端后自动
-  调用客户端官方接口 `POST /riotclient/kill-ux` 关闭全部界面进程（无需提权），
-  内存直降约 69%，GPU 渲染归零；好友监听（XMPP）与 SGP 战绩 token 全部保留。
-- 安全护栏：仅在 gameflow 处于大厅/空闲时执行，绝不在选人/对局中触发；
-  界面可随时经 WeGame 重开，重连后插件自动重新发现并再次收起。
-- 进程优先级限制（BelowNormal）会被 UAC 拒绝（除非 AstrBot 以管理员运行），
-  插件会尝试并静默降级；Windows 没有对单进程硬性内存/GPU 预算的通用机制，
-  关闭 UI 是最有效的手段。
-
-战绩/段位（P1 功能）同样需要观察号：SGP 的 Bearer token 取自客户端会话
-（`/entitlements/v1/token` + `/lol-league-session/v1/league-session-token`），
-客户端关闭时战绩查询自动降级，恢复后自动重连。
-
-纯 Linux 服务器（无任何客户端）可运行本插件，绑定与缓存查询可用，
-但**上线播报不可用**——插件会明确提示，不会伪造数据。
-
-## Hexdata 海斗查分配置
-
-1. 安装 `requirements.txt` 的 Playwright 依赖。Windows 推荐在 `hexdata.browser_channel` 中选择已安装的 `msedge`；使用 `chromium` 时先运行 `python -m playwright install chromium`。
-2. 在插件配置开启 `hexdata.enabled`，首次保持 `headless=false`，重载插件。
-3. 机器人管理员执行 `/lol 查分 登录`，在机器人所在电脑弹出的**专用浏览器**中手动登录。日常 Edge 已登录不代表专用窗口已登录；不要在群里发送密码/验证码。登录状态只由本机专用浏览器配置目录保存，不读取或复制日常浏览器的 Cookie。
-4. 登录后使用 `/lol 查分`、`/lol 查分 @群友` 或 `/lol 查分 游戏名#标签`。图片只回复发起查询的会话，不主动向其他群播报，不加入 LLM 上下文，不影响现有绑定、上线播报和战绩数据源。
-
-一次只查询一人，默认全局冷却 30 秒，同一 ID 缓存 5 分钟。查询成功只发送战绩卡图片，不附加文字；错误及登录提示仍以文字回复。不进行批量/定时查分，不绕过登录、验证码、额度或自动化限制，不伪装客户端，不自动重试失败请求。站点如限制正常浏览器自动化，会停止并提示；网页结构变化也可能需要维护。无头模式仅在站点允许且已完成登录时使用；Linux 有头模式需要图形桌面。
-
-图片保留官网原始内容和来源标识；海斗分是 Hexdata 的估算，不是 Riot 官方隐藏分。数据来源：[Hexdata 海斗查分](https://hexdata.com.cn/matchmaking-position)。个人查询与引用请遵循 [Hexdata 使用边界](https://hexdata.com.cn/methodology#data-license)；成批转载或商用需另外获得许可。
-
-私有浏览器资料保存在 AstrBot 插件数据目录的 `hexdata-browser/`，卡片保存在 `hexdata-cards/`，不属于插件源码，禁止提交、打包或公开。查询卡片可能含游戏 ID 和战绩，应仅在当事人同意的会话中使用。
-
-也可在本机运行 `python scripts/hexdata_setup.py --data-dir <AstrBot 的本插件数据目录> --channel msedge` 手动完成首次登录，再按 Enter 关闭专用窗口。可加 `--game-id '游戏名#标签'` 测试一张卡；不要在插件正在使用同一浏览器资料时运行此工具。
-
-### 固定邮箱自动续登（可选）
-
-开启 `hexdata.auto_login` 前，用 `python scripts/hexdata_mail_setup.py --data-dir <本插件数据目录> --api-base https://<邮箱API域名> --domain <邮箱域名> --site-password-file <本机服务密码文件>`
-创建一个专用邮箱；无服务密码时省略最后一个参数。API 使用 cloudflare_temp_email 的 Address JWT，以及 `/api/settings`、`/api/parsed_mails`、`/api/parsed_mail/:id`。已有凭据会复用；创建结果不明确时停止，不自动再建邮箱。
-
-仅在登录过期时通过官网控件获取一次验证码，校验专用收件人、Hexdata 发件域名、邮件时间和验证码后恢复原查询；不退出有效会话，不调用 Hexdata 私有登录接口。验证码发送冷却 10 分钟并跨重载保留，取码最多等待 60 秒。遇人机验证、协议确认、邮箱授权失效或限流时停止，仍可用 `/lol 查分 登录` 手动处理。
-
-`hexdata.mail_credentials_file` 留空时使用插件数据目录 `hexdata-mailbox.json`。文件含邮箱 JWT，服务密码文件也需保留在本机；必须限制访问，禁止提交、打包或公开。邮箱服务若会自动清理闲置地址，管理员须保留该专用地址。源码和测试不含真实邮箱凭据。
-
-### 多账号并发（可选）
-
-默认单账号一次只处理一个查分请求。需要同时响应多个查分时，可为每个账号准备独立邮箱：
-
-1. 先用上面的 `hexdata_mail_setup.py` 创建第一个邮箱（含 `site_password_file`，脚本要靠它继续开户）；
-2. 用 `python scripts/hexdata_accounts_setup.py --data-dir <本插件数据目录> --count 3` 追加 3 个插件专用邮箱。脚本只会新增 `hexdata-mailbox-2.json` …，从不覆盖或轮换已有凭据，失败即停止且不打印任何密钥；
-3. 配置 `hexdata.concurrency`（1～4），插件会为每个账号分配独立浏览器 profile（`hexdata-browser/`、`hexdata-browser-2/` …），按并发度轮流查询；
-4. 新账号第一次被使用时，`/lol 查分` 的自动续登会用「验证码登录 / 注册」在 Hexdata 完成注册与登录，无需手动输入密码；也可 `/lol 查分 登录 2` 单独打开某个账号的浏览器检查；
-5. 账号池只用于并行查询自己的战绩，不用于绕过站点额度、风控或多账号刷分；请遵守 Hexdata 的使用边界，账号与卡片数据不要外传或批量转载。
-
-> 账号池的并发数不会超过实际配置的账号数；单账号模式（显式配置 `mail_credentials_file`）行为与旧版完全一致。
-
-## 战力档案与榜单（可选）
-
-在插件配置里打开 `archive.enabled` 后，复用本插件已有的绑定、战绩与海斗卡数据，提供：
-
-- `/lol榜`：全群战力分档排名（天马 / 上等马 / 中等马 / 下等马 / 驮马），按组内百分位综合评分（海斗分、胜率、KDA、参团率加权）；
-- `/lol档案 [@某人/绑定名]`：单人战力卡（实际样本、战力拆解、雷达图、英雄池、近期战绩、开黑搭子）；
-- `/lol榜 刷新`：管理员强制刷新数据。
-
-数据源与查询完全复用本插件：`host.players.all_bindings()` + `host.matches.get_history()` + `hexdata-cards/`，
-不重复读库、不重复发现客户端。配置项（`archive.*`）：`theme`、`max_games`、`cache_seconds`、
-`adjust`（人工评分修正）、`floor`（最低档位保证）、`t2i_endpoint`/`t2i_token`（HTML 渲染服务）、
-`hexdata_read`（视觉读海斗卡）。
-
-> 抓不到实时战绩时自动回退上一次好数据，并在卡片/榜单页脚标注缓存；`t2i_token` 等本机凭据不要提交到公开仓库。
-
-## 观察号客户端自动维护（可选）
-
-`client_maintenance.enabled=true` 后，后台巡检观察号客户端（默认 60 秒一次）：
-
-| 场景 | 行为 |
+| 群友指令 | 作用 |
 | --- | --- |
-| 客户端/启动器都没开 | 自动拉起 TCLS / WeGame 启动器（启动器已打开则不重复拉） |
-| 进程在但 LCU 持续不可用超过 `restart_after_minutes` | 自动重启客户端（顺带触发启动器更新检查） |
-| 检测到版本不一致 / `lol-patch` 正在更新 | 关闭旧客户端进程，交给启动器完成更新，更新完成后重新拉起 |
-| 更新暂停/长时间无进度超过 `update_timeout_minutes` | 重启启动器让更新继续 |
-| 正常在线 | 不动，记录版本与阶段 |
+| `/lol 绑定 游戏名#标签`、`/lol 解绑` | 绑定自己的游戏账号，或解除自己的绑定 |
+| `/lol 自动绑定` | 尝试通过已配置的数据源解析 QQ 对应角色，实验性功能；失败时请手动绑定 |
+| `/lol`、`/lol 我的`、`/lol 状态 @群友` | 查询本人或指定群友的在线、游戏与好友状态 |
+| `/lol 在线`、`/lol 谁在玩`、`/lol 车队` | 分别查看本群在线列表、正在游戏的人、在线且还没开局的人 |
+| `/lol 战绩 [@群友]`、`/lol 最近 10` | 默认列出 5 局，可选 1–20 局；另算近 100 场内有效样本的胜率、场均 K/D/A 与综合 KDA |
+| `/lol 今日 [@群友]`、`/lol 段位 [@群友]` | 今日战绩汇总、排位段位 |
+| `/lol 查分 [@群友]`、`/lol 查分 游戏名#标签` | 海斗查分，成功只回原图；别名 `海斗分`、`战绩卡`。完整 ID 可免绑定查询 |
+| `/lol榜`、`/lol档案 [@群友]` | 本群战力榜、个人档案；亦可用 `/战力榜`、`/战力档案`。个人档案也支持绑定名 |
+| `/lol状态`、`/lol状态 文字` | **不带空格**查观察号健康；与 `/lol 状态 @群友` 不同 |
+| `/lol 帮助`、`/lol help` | 查看群内帮助 |
 
-命令 `/lol状态` 会显示客户端健康、游戏版本、更新进度、自动维护最近动作和战绩数据源状态。
-配置项：`auto_start` / `auto_restart` / `auto_update`、`check_interval_seconds`、
-`restart_after_minutes`、`update_timeout_minutes`、重启/更新冷却。
+| 管理指令 | 权限与作用 |
+| --- | --- |
+| `/lol 绑定 @群友 游戏名#标签` | 群管理员或机器人管理员为成员代绑 |
+| `/lol 播报 on`、`/lol 播报 off` | 群管理员或机器人管理员切换本群总开关 |
+| `/lol 上线播报 on`、`/lol 开局播报 on`、`/lol 结算播报 on` | 同上，分项切换；将 `on` 换成 `off` 可关闭，亦支持「开 / 关」 |
+| `/lol榜 刷新` | 群管理员或机器人管理员强制重新收集战绩 |
+| `/lol 查分 登录 [账号序号]` | 仅机器人管理员，打开观察机上的专用 Hexdata 登录窗口 |
 
-> 自动更新只会驱动本机启动器完成「退出→更新→重启」这一流程；国服客户端的登录态是否自动恢复取决于
-> 客户端自身的「记住密码 / 免密登录」设置。不要把账号密码写进配置或群消息。
+## 数据与隐私
 
-## SGP 网络方案（国服战绩接口被出口拦截时）
+- **在线不是定时点名。** 主要依赖观察号的客户端好友状态，默认每 5 分钟对账。初始快照和重连不会逐一播报已在线成员；同一玩家在同一群的上线提醒默认冷却 30 分钟。开局、结算分别按对局去重。
+- **绑定不等于好友，也不等于只向一个群分享。** 绑定按 QQ 和游戏账号保存，群内列表与榜单按群成员筛选；主动提醒会发往已登记且开启相应播报的群。多群部署前请逐群确认开关，并征得成员同意。
+- **榜单是群内相对分，不是官方段位。** 默认权重：海斗分 32%、胜率 26%、KDA 22%、场均助攻 20%。数据不足时按有效样本展示；沿用旧数据时标注缓存。
+- **出图需可信服务。** HTML 可能包含群昵称、头像链接、游戏 ID 和战绩。档案可用视觉模型读取海斗原卡；不希望发送给模型时关闭 `archive.hexdata_read`。不公开数据库、登录凭据、浏览器资料或原始卡片。
 
-国服 SGP 网关是 `https://{server}-sgp.lol.qq.com:21019`。部分家宽/校园网会对该端口的
-TLS 握手直接重置（TCP 能连、TLS 立刻 EOF），表现为 `/lol战绩`、`/lol段位` 全部失败，
-但客户端在线状态、海斗查分正常。
+## 开发与维护
 
-推荐用 **WireGuard/WireSock 连一台国内中转（如阿里云）**，并且**只分流 LOL 相关流量**：
-
-- **不要**用 `AllowedIPs = 0.0.0.0/0` + 空 AllowedApps 的“全隧道”——那会把 Clash/浏览器等全部流量也劫持到阿里云，导致 Google 等都上不去；
-- 推荐做法：`AllowedIPs = 0.0.0.0/0`，`AllowedApps` 只放游戏应用（WeGame/英雄联盟目录/LeagueClient/LeagueClientUx/CrossProxy 等）**再加 `curl.exe`**；
-- 游戏客户端登录走隧道（否则国服登录会报“服务器或网络返回失败”）；
-- 插件查 SGP 时开启 `match_provider.curl = true`，用系统 `curl.exe` 发请求——`curl.exe` 被 WireSock 放行所以走阿里云，而 AstrBot 的 python 进程不在放行列表里，LLM/QQ 等网络**保持原样（走 Clash）**；
-- `match_provider.proxy` 必须留空。
-
-在本机落地（示例）：
-
-1. 从原全量配置复制一份，把 `AllowedApps` 追加 `curl.exe`：
-   ```
-   #@ws:AllowedApps = D:\Program Files (x86)\WeGame, D:\Program Files (x86)\英雄联盟(26), wegame, LeagueClient, LeagueClientUx, LeagueClientUxRender, League of Legends, CrossProxy, icreateLol, LolAICoach, curl.exe
-   ```
-2. 导入并连接：
-   ```
-   wiresock-connect-cli import lol-game-curl.conf
-   wiresock-connect-cli connect lol-game-curl -exit
-   ```
-3. 插件配置：`archive.curl` 不存在；请设 `match_provider.curl = true`，`match_provider.proxy = ""`；
-4. 验证：浏览器/Clash 正常；日志出现 `SGP 使用 curl.exe 传输`；`/lol状态` 与 `/lol榜` 能实时拉战绩；
-5. 看门狗脚本会周期检查 `wiresock-connect-cli status`，未连接时自动 `connect lol-game-curl -exit`。
-
-> 隧道配置含私钥，必须留在本机，禁止提交到仓库或群聊。中转服务器需要允许 WireGuard
-> 端口与转发；没有中转服务器时，插件会在 SGP 不可用时自动回退缓存并明确标注。
-
-## 播报逻辑
-
-- 状态机：`OFFLINE / ONLINE / LOBBY / MATCHMAKING / CHAMP_SELECT / IN_GAME`
-- 只有真实 transition 才播报；插件启动与断线重连后的首批全量快照**静默封口**，绝不刷屏
-- 同一玩家上线播报默认 30 分钟冷却（群可覆盖，防断线抖动刷屏）
-- 同一局 `gameId` 的开局/结算各自只播报一次
-- 结算时战绩未出则只播报"打完了"，**不编造 KDA**
-
-## 数据库
-
-SQLite（`data/plugin_data/astrbot_plugin_lol_presence/lol_presence.db`）：
-
-- `bindings` — QQ↔PUUID 绑定（主键 `qq_id+puuid`，改名安全）
-- `groups` — 群播报配置（含 `unified_msg_origin`，主动消息用）
-- `presence_state` — 最近 Presence 快照（重启恢复 old_state）
-- `notification_state` — 播报冷却与开局/结算去重
-- `matches` — 战绩缓存
-
-## 开发
+[进阶配置](docs/configuration.md) · [配置字段](_conf_schema.json) · [数据源调研](docs/research.md) · [AI 娘素材说明](assets/ai_mascots/README.md)
 
 ```bash
-python -m pip install -r requirements.txt pytest pytest-asyncio
+python -m pip install -r requirements.txt pytest pytest-asyncio ruff
+ruff check .
 python -m pytest tests/ -q
-# 集成测试必须另开进程运行，并在真实 AstrBot 环境内执行：
-# 如 AstrBot 未安装在当前环境，可设置 ASTRBOT_SOURCE_DIR 为其源码目录。
-python -m pytest integration/ -q -o addopts=""
+# 可选：仅使用虚构数据，离线重建本页展示图
+python -m playwright install chromium
+python scripts/preview_readme.py
 ```
 
-- `tests/` — 单元测试（使用 `tests/stubs/` 中的 AstrBot 桩，秒级完成）
-- `integration/` — 集成测试（真实 AstrBot 框架全生命周期验证）
-- `docs/research.md` — 数据源调研报告（能力矩阵、失效接口清单、架构决策依据）
+[公开预览脚本](scripts/preview_readme.py) 复用绑定回复函数和实际模板，不读取本机绑定或缓存。私有验收脚本 `preview_rank_themes.py` 使用真实缓存，**其输出不可提交**。
 
-## 目录结构
-
-```
-astrbot_plugin_lol_presence/
-├── main.py                  # Star 插件入口 + /lol 指令路由
-├── commands/                # 指令实现（bind / status / match）
-├── services/
-│   ├── presence_service.py  # 状态机（transition 判定、首启封口）
-│   ├── player_service.py    # 绑定与玩家解析
-│   ├── match_service.py     # 战绩/段位 + 结算退避等待
-│   └── notification_service.py  # 事件→群播报（冷却/去重/主动消息）
-├── providers/
-│   ├── base.py              # PresenceProvider / MatchProvider 抽象 + 能力声明
-│   ├── lcu.py               # 本地客户端：好友 Presence (REST+WSS) + 兜底战绩
-│   ├── sgp.py               # 腾讯 SGP：战绩/段位/GSM（token 取自 LCU）
-│   ├── wegame.py            # WeGame 云端：实验性 QQ→角色解析（无 Presence）
-│   └── mock.py              # 测试模拟源
-├── storage/database.py      # SQLite + migrations
-├── models/                  # Binding / PlayerPresence / MatchSummary
-└── utils/                   # 英雄表(腾讯CDN) / 队列映射 / 消息格式化
-```
-
-## 已知限制
-
-1. 上线检测依赖"群友添加观察号为好友"；未加好友的玩家可以预绑定，但无法确认其实时在线状态。
-2. 国服 Riot ID 体系特殊：绑定主要靠召唤师名/好友列表解析，`#TAG` 兼容但不保证全大区可查
-3. SGP 战绩 token 随客户端会话，客户端离线时战绩/段位指令不可用（实时播报不受影响，恢复后自动续期）
-4. WeGame 云端（`wegame.py`）当前仅实验性 QQ→角色解析，云端 Presence 经调研确认不存在可用接口
-
-## 隐私与安全
-
-- 不要求 QQ 密码。可选的 WeGame Cookie、LCU 凭据与掌盟 Webhook 密钥在用户自己的配置中管理，禁止提交到公开仓库。
-- 日志脱敏：token/skey/ticket 一律不输出，PUUID 截断显示，群号掩码
-- 已绑定成员默认参与播报，群播报开关由管理员控制；当前版本不提供 `/lol 我的播报` 命令。
-- 掌盟 Webhook 属于实验功能，会在本地记录通知原文；必须配置鉴权密钥，不要直接暴露无鉴权接口。
-- 仅供个人学习与合法使用，请遵守平台规则并取得被监控成员的同意。本项目不是 Riot Games、腾讯或 AstrBot 的官方产品。
-
-## 参考项目
-
-- [LeagueAkari](https://github.com/LeagueAkari/LeagueAkari)：LCU 生态最完整的开源工具之一，本项目的客户端工具链与交互设计参考了它的实现思路（不依赖其代码，仅作学习参考）。
-
-## 许可证
-
-MIT License，见 [LICENSE](LICENSE)。依赖组件按各自的许可证分发。
+本项目与 Riot Games、腾讯及 AstrBot 无官方隶属关系。客户端交互思路参考 [LeagueAkari](https://github.com/LeagueAkari/LeagueAkari)。代码采用 [MIT 许可证](LICENSE)，第三方服务与素材遵循各自的使用条件。

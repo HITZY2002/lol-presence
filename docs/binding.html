@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>LOL 绑定 · 回复示例</title>
+<style>
+* { box-sizing:border-box; margin:0 }
+body { padding:32px 36px 36px; width:1080px; color:#edf4f1; background:#081b27;
+  font:500 22px/1.62 "Microsoft YaHei","Noto Sans SC",sans-serif }
+header,main { display:flex; gap:22px }
+header { align-items:center; justify-content:space-between; margin:0 2px 23px }
+h1 { font:600 31px/1.45 "Microsoft YaHei",sans-serif }
+aside { color:#a9c3ce; font-size:19px; letter-spacing:2px }
+article { flex:1; padding:21px 24px; border:1px solid #264657; border-radius:17px; background:#102b39 }
+h2 { font-size:23px; margin-bottom:11px; color:#7ce4c1 }
+article:last-child h2 { color:#f4cc83 }
+p { text-wrap:pretty; white-space:pre-line; line-height:1.7; font-size:22px }
+</style>
+<header><h1>/lol 绑定 {{ mask }}</h1><aside>LOL PRESENCE　 /　文字回复示例</aside></header>
+<main>
+<article><h2>01　已是好友</h2><p>{{ yes.split('（')[0] }}<br>（{{ yes.split('（')[1] }}</p></article>
+<article><h2>02　等待加好友</h2><p>{{ no.split('最迟')[0] }}<br>最迟{{ no.split('最迟')[1] }}</p></article>
+</main>
+</html>

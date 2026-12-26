@@ -1,6 +1,6 @@
 # 战力榜页眉插画
 
-本目录的 WebP 由 Codex 内置 imagegen 生成的 PNG 转码而来，主题插画不依赖线上图片。AI 娘使用用户提供的六张原图，见 `../ai_mascots/`。
+本目录的 WebP 由 Codex 内置 imagegen 生成的 PNG 转码而来，主题插画不依赖线上图片。`ai_moe` 的页眉为内置插画；独立角色立绘不随公开仓库分发。可按 [可选立绘说明](../ai_mascots/README.md) 放置自己的图片，缺少时使用内置回退样式。
 
 通用提示词：
 

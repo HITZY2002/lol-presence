@@ -142,7 +142,7 @@ async def main() -> None:
                 dict(
                     player,
                     games=95,
-                    qq_name="小牛广博的超级无敌大牛牛" * 5,
+                    qq_name="超长测试群昵称" * 5,
                     score=16.5,
                     tier=stats.TIERS[-1],
                     rank_text="未定级",
